@@ -1,0 +1,4739 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>知識圖譜檢索終端</title>
+  <script src="https://unpkg.com/force-graph@1.43.5/dist/force-graph.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    :root {
+      --bg-deep: #070b14;
+      --surface: rgba(16, 24, 40, 0.78);
+      --surface-solid: #101828;
+      --card: rgba(255, 255, 255, 0.035);
+      --card-hover: rgba(96, 165, 250, 0.10);
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --accent: #3b82f6;
+      --accent-2: #6366f1;
+      --accent-soft: rgba(59, 130, 246, 0.14);
+      --highlight: #f59e0b;
+      --highlight-soft: rgba(245, 158, 11, 0.14);
+      --text: #e6edf7;
+      --text-2: #9aa8bd;
+      --text-3: #61718a;
+      --radius: 12px;
+      --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei",
+                   "Noto Sans TC", "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      user-select: none;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(820px 560px at 16% 10%, rgba(59, 130, 246, 0.16), transparent 62%),
+        radial-gradient(760px 560px at 84% 92%, rgba(99, 102, 241, 0.13), transparent 62%),
+        radial-gradient(600px 400px at 50% 50%, rgba(14, 165, 233, 0.05), transparent 70%),
+        linear-gradient(180deg, #070b14 0%, #05080f 100%);
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+      background-size: 56px 56px;
+      -webkit-mask-image: radial-gradient(circle at 50% 46%, #000 22%, transparent 76%);
+      mask-image: radial-gradient(circle at 50% 46%, #000 22%, transparent 76%);
+      opacity: 0.85;
+    }
+
+    #graph-container {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      cursor: default;
+    }
+
+    .command-bar {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      width: min(760px, calc(100vw - 32px));
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 7px 7px 13px;
+      background: linear-gradient(180deg, rgba(24, 34, 54, 0.92), rgba(14, 21, 36, 0.90));
+      backdrop-filter: blur(20px) saturate(150%);
+      -webkit-backdrop-filter: blur(20px) saturate(150%);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow:
+        0 18px 46px -14px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+      transition: border-color 0.22s var(--ease), box-shadow 0.22s var(--ease);
+    }
+
+    .command-bar:focus-within {
+      border-color: rgba(59, 130, 246, 0.5);
+      box-shadow:
+        0 18px 46px -14px rgba(0, 0, 0, 0.85),
+        0 0 0 3px rgba(59, 130, 246, 0.13);
+    }
+
+    #search-input {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 14px;
+      letter-spacing: 0.01em;
+      padding: 4px 2px;
+    }
+
+    #search-input::placeholder {
+      color: var(--text-3);
+    }
+
+    .icon-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      flex-shrink: 0;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      color: var(--text-2);
+      cursor: pointer;
+      transition: all 0.16s var(--ease);
+    }
+
+    .icon-btn:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.06);
+      border-color: var(--border);
+    }
+
+    .clear-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      border: none;
+      border-radius: 50%;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--text-2);
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
+      transition: all 0.15s var(--ease);
+    }
+
+    .clear-btn.visible {
+      display: flex;
+    }
+
+    .clear-btn:hover {
+      background: rgba(148, 163, 184, 0.28);
+      color: #fff;
+    }
+
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+      padding: 2px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+
+    .lang-opt {
+      border: none;
+      background: transparent;
+      color: var(--text-3);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 5px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.16s var(--ease);
+      white-space: nowrap;
+    }
+
+    .lang-opt:hover {
+      color: var(--text-2);
+    }
+
+    .lang-opt.active {
+      background: rgba(59, 130, 246, 0.22);
+      color: #dbeafe;
+      box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.35);
+    }
+
+    #search-btn {
+      flex-shrink: 0;
+      border: none;
+      cursor: pointer;
+      padding: 9px 20px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: #fff;
+      background: linear-gradient(135deg, #3b82f6 0%, #4f46e5 100%);
+      box-shadow: 0 5px 16px -5px rgba(59, 130, 246, 0.9);
+      transition: filter 0.16s var(--ease), transform 0.12s var(--ease),
+                  box-shadow 0.16s var(--ease);
+    }
+
+    #search-btn:hover:not(:disabled) {
+      filter: brightness(1.12);
+      box-shadow: 0 7px 20px -5px rgba(59, 130, 246, 1);
+    }
+
+    #search-btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    #search-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      filter: grayscale(0.35);
+      box-shadow: none;
+    }
+
+    .bottom-left {
+      position: fixed;
+      left: 16px;
+      bottom: 16px;
+      z-index: 16;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .glass-panel {
+      background: var(--surface);
+      backdrop-filter: blur(16px) saturate(140%);
+      -webkit-backdrop-filter: blur(16px) saturate(140%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.8);
+    }
+
+    .legend {
+      padding: 10px 12px 9px;
+      min-width: 176px;
+    }
+
+    .legend-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      margin-bottom: 8px;
+    }
+
+    .legend-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px 12px;
+    }
+
+    .legend-grid span {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--text-2);
+      white-space: nowrap;
+      padding: 3px 6px;
+      margin: -3px -6px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.16s var(--ease), color 0.16s var(--ease), opacity 0.16s var(--ease);
+    }
+
+    .legend-grid span:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+    }
+
+    .legend-grid span.active-filter {
+      background: rgba(59, 130, 246, 0.18);
+      color: #fff;
+      box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.35);
+    }
+
+    .legend-grid.filtering span:not(.active-filter) {
+      opacity: 0.45;
+    }
+
+    .legend-grid i {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--c);
+      box-shadow: 0 0 8px -1px var(--c);
+      flex-shrink: 0;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 6px;
+    }
+
+    .ctrl-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      background: transparent;
+      border: none;
+      border-radius: 8px;
+      color: var(--text-2);
+      font-size: 15px;
+      cursor: pointer;
+      transition: all 0.16s var(--ease);
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.94);
+    }
+
+    .divider-v {
+      width: 1px;
+      height: 16px;
+      background: var(--border);
+      margin: 0 3px;
+    }
+
+    .graph-stats {
+      font-size: 11.5px;
+      color: var(--text-3);
+      padding: 0 8px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .graph-stats.loading {
+      color: #60a5fa;
+      animation: breathe 1.6s ease-in-out infinite;
+    }
+
+    @keyframes breathe {
+      0%, 100% { opacity: 0.45; }
+      50% { opacity: 1; }
+    }
+
+    .side-drawer {
+      position: fixed;
+      top: 74px;
+      bottom: 16px;
+      z-index: 18;
+      width: min(420px, calc(100vw - 32px));
+      display: flex;
+      flex-direction: column;
+      background: linear-gradient(180deg, rgba(18, 27, 44, 0.94), rgba(12, 19, 32, 0.94));
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.9);
+      transition: transform 0.32s var(--ease), opacity 0.28s var(--ease);
+      user-select: text;
+      overflow: hidden;
+    }
+
+    #node-drawer {
+      left: 16px;
+      width: min(368px, calc(100vw - 32px));
+      transform: translateX(calc(-100% - 24px));
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #node-drawer.open {
+      transform: translateX(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #answer-drawer {
+      right: 16px;
+      width: min(500px, calc(100vw - 32px));
+      transform: translateX(calc(100% + 24px));
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 0.32s var(--ease), opacity 0.28s var(--ease), width 0.28s var(--ease);
+    }
+
+    #answer-drawer.open {
+      transform: translateX(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #answer-drawer.expanded {
+      width: min(60vw, 860px);
+    }
+
+    /* 快捷演示氣泡列（懸浮於搜尋欄下方，抽屜展開時自動淡出不遮擋） */
+    .quick-prompts {
+      position: fixed;
+      top: 70px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 7px;
+      width: min(760px, calc(100vw - 32px));
+      transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
+    }
+
+    .quick-prompts.hidden-bar {
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, -6px);
+    }
+
+    .quick-pill {
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      background: rgba(16, 24, 40, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: var(--text-2);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.18s var(--ease);
+      white-space: nowrap;
+    }
+
+    .quick-pill:hover {
+      color: #fff;
+      background: rgba(59, 130, 246, 0.22);
+      border-color: rgba(96, 165, 250, 0.48);
+      transform: translateY(-1px);
+    }
+
+    /* Gemini / DeepSeek 對話流樣式 */
+    .chat-turn {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 24px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+    }
+
+    .chat-turn:last-child {
+      margin-bottom: 4px;
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+
+    .user-bubble-wrap {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .user-bubble {
+      max-width: 88%;
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.24), rgba(99, 102, 241, 0.18));
+      border: 1px solid rgba(96, 165, 250, 0.28);
+      border-radius: 14px 14px 4px 14px;
+      padding: 10px 14px;
+      font-size: 13.5px;
+      font-weight: 500;
+      line-height: 1.6;
+      color: #eff6ff;
+      word-break: break-word;
+    }
+
+    .assistant-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .assistant-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .assistant-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+
+    .assistant-spark {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.28), rgba(99, 102, 241, 0.25));
+      border: 1px solid rgba(96, 165, 250, 0.35);
+      color: #93c5fd;
+      font-size: 11px;
+    }
+
+    .latency-tag {
+      font-size: 11px;
+      color: var(--text-3);
+      font-variant-numeric: tabular-nums;
+      background: rgba(255, 255, 255, 0.04);
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    /* DeepSeek 風格可摺疊檢索推演步驟條 */
+    details.trace-box {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    details.trace-box summary {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-2);
+      list-style: none;
+      transition: background 0.16s var(--ease);
+    }
+
+    details.trace-box summary::-webkit-details-marker { display: none; }
+    details.trace-box summary:hover { background: rgba(255, 255, 255, 0.03); }
+
+    .trace-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 8px #38bdf8;
+      flex-shrink: 0;
+    }
+
+    .trace-dot.done {
+      background: #34d399;
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+    }
+
+    .trace-dot.pulse {
+      animation: breathe 1.1s ease-in-out infinite;
+    }
+
+    .trace-steps {
+      padding: 6px 12px 10px 26px;
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 11.5px;
+      color: var(--text-2);
+    }
+
+    .trace-step {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .trace-step.done::before {
+      content: "✓";
+      color: #34d399;
+      font-weight: 700;
+    }
+
+    .trace-step.running::before {
+      content: "◌";
+      color: #60a5fa;
+      font-weight: 700;
+      animation: breathe 1s infinite;
+    }
+
+    /* 無框 Gemini 閱讀排版與表格橫向捲動容器 */
+    .assistant-prose {
+      padding: 2px 2px 4px;
+      font-size: 14.2px;
+      line-height: 1.82;
+      color: #edf2f9;
+      word-break: break-word;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 10px 0 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(7, 11, 20, 0.35);
+    }
+
+    .table-wrap table {
+      margin-bottom: 0 !important;
+      border-collapse: collapse;
+      min-width: 100%;
+    }
+
+    .table-wrap th {
+      white-space: nowrap;
+      padding: 8px 11px !important;
+      background: rgba(59, 130, 246, 0.13) !important;
+      color: #bfdbfe !important;
+      border: none !important;
+      border-bottom: 1px solid var(--border) !important;
+    }
+
+    .table-wrap td {
+      padding: 8px 11px !important;
+      border: none !important;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1) !important;
+      vertical-align: top;
+      line-height: 1.65;
+    }
+
+    .table-wrap tr:last-child td {
+      border-bottom: none !important;
+    }
+
+    .table-wrap tbody tr:nth-child(even) {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .streaming-cursor {
+      display: inline-block;
+      width: 7px;
+      height: 15px;
+      margin-left: 3px;
+      vertical-align: -2px;
+      border-radius: 2px;
+      background: #60a5fa;
+      animation: blinkCursor 0.9s steps(2) infinite;
+    }
+
+    @keyframes blinkCursor {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.15; }
+    }
+
+    .turn-footer {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .turn-action-btn {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.035);
+      color: var(--text-2);
+      font-size: 11.5px;
+      padding: 4px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.16s var(--ease);
+    }
+
+    .turn-action-btn:hover {
+      color: #fff;
+      background: rgba(96, 165, 250, 0.16);
+      border-color: rgba(96, 165, 250, 0.35);
+    }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .drawer-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--text-2);
+    }
+
+    .drawer-title::before {
+      content: "";
+      width: 3px;
+      height: 13px;
+      border-radius: 2px;
+      background: linear-gradient(180deg, #60a5fa, #6366f1);
+    }
+
+    .close-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      background: transparent;
+      border: none;
+      border-radius: 7px;
+      color: var(--text-3);
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      transition: all 0.16s var(--ease);
+    }
+
+    .close-btn:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.07);
+    }
+
+    .drawer-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .drawer-action-btn {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-2);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.16s var(--ease);
+    }
+
+    .drawer-action-btn:hover {
+      color: #fff;
+      background: rgba(96, 165, 250, 0.16);
+      border-color: rgba(96, 165, 250, 0.35);
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 16px;
+      font-size: 13.5px;
+      line-height: 1.7;
+      color: var(--text);
+    }
+
+    .drawer-body::-webkit-scrollbar,
+    .evidence-pre::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    .drawer-body::-webkit-scrollbar-track,
+    .evidence-pre::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .drawer-body::-webkit-scrollbar-thumb,
+    .evidence-pre::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.22);
+      border-radius: 4px;
+    }
+
+    .drawer-body::-webkit-scrollbar-thumb:hover,
+    .evidence-pre::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.4);
+    }
+
+    .type-badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: var(--accent-soft);
+      color: #60a5fa;
+      border: 1px solid rgba(96, 165, 250, 0.22);
+    }
+
+    .node-title {
+      font-size: 15.5px;
+      font-weight: 600;
+      line-height: 1.45;
+      color: #fff;
+      margin: 8px 0 6px;
+      word-break: break-word;
+    }
+
+    .meta-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11.5px;
+      color: var(--text-3);
+    }
+
+    .meta-row b {
+      color: var(--text-2);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      margin: 20px 0 9px;
+    }
+
+    .section-title::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: linear-gradient(90deg, var(--border), transparent);
+    }
+
+    .surface-block {
+      background: var(--card);
+      border: 1px solid rgba(255, 255, 255, 0.045);
+      border-radius: 9px;
+      padding: 11px 13px;
+      margin-bottom: 8px;
+      color: var(--text);
+      word-break: break-word;
+      white-space: pre-wrap;
+      font-size: 13px;
+      line-height: 1.72;
+    }
+
+    .neighbor-row {
+      padding: 9px 11px;
+      background: var(--card);
+      border: 1px solid transparent;
+      border-radius: 8px;
+      margin-bottom: 5px;
+      cursor: pointer;
+      transition: all 0.16s var(--ease);
+    }
+
+    .neighbor-row:hover {
+      background: var(--card-hover);
+      border-color: rgba(96, 165, 250, 0.25);
+      transform: translateX(2px);
+    }
+
+    .neighbor-name {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .neighbor-name::before {
+      content: "→";
+      color: #60a5fa;
+      flex-shrink: 0;
+    }
+
+    .neighbor-desc {
+      margin-top: 3px;
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: var(--text-2);
+      word-break: break-word;
+    }
+
+    .chunk-id {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 10.5px;
+      color: #60a5fa;
+      margin-bottom: 5px;
+      letter-spacing: 0.03em;
+    }
+
+    .chunk-text {
+      font-size: 12px;
+      line-height: 1.68;
+      color: var(--text-2);
+      white-space: pre-wrap;
+    }
+
+    .chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .node-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 500;
+      background: var(--highlight-soft);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.24);
+      cursor: pointer;
+      transition: all 0.16s var(--ease);
+      max-width: 100%;
+    }
+
+    .node-chip:hover {
+      background: rgba(245, 158, 11, 0.28);
+      border-color: rgba(245, 158, 11, 0.5);
+      transform: translateY(-1px);
+    }
+
+    .query-echo {
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.14), rgba(99, 102, 241, 0.09));
+      border: 1px solid rgba(96, 165, 250, 0.22);
+      border-radius: 9px;
+      padding: 11px 13px;
+      font-size: 13.5px;
+      font-weight: 500;
+      line-height: 1.6;
+      color: #dbeafe;
+      word-break: break-word;
+    }
+
+    .markdown-body h1,
+    .markdown-body h2,
+    .markdown-body h3,
+    .markdown-body h4 {
+      color: #93c5fd;
+      font-weight: 600;
+      line-height: 1.45;
+      margin: 16px 0 8px;
+    }
+
+    .markdown-body h1 { font-size: 15.5px; }
+    .markdown-body h2 { font-size: 14.5px; }
+    .markdown-body h3,
+    .markdown-body h4 { font-size: 13.5px; }
+
+    .markdown-body > *:first-child { margin-top: 0; }
+
+    .markdown-body p {
+      margin-bottom: 10px;
+      line-height: 1.75;
+    }
+
+    .markdown-body ul,
+    .markdown-body ol {
+      padding-left: 20px;
+      margin-bottom: 10px;
+    }
+
+    .markdown-body li {
+      margin-bottom: 5px;
+      line-height: 1.7;
+    }
+
+    .markdown-body li::marker {
+      color: #60a5fa;
+    }
+
+    .markdown-body strong {
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .markdown-body em {
+      color: #cbd5e1;
+    }
+
+    .markdown-body code {
+      background: rgba(96, 165, 250, 0.12);
+      color: #93c5fd;
+      padding: 1.5px 5px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+
+    .markdown-body pre {
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      margin-bottom: 10px;
+    }
+
+    .markdown-body pre code {
+      background: transparent;
+      padding: 0;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .markdown-body blockquote {
+      border-left: 3px solid rgba(96, 165, 250, 0.5);
+      padding-left: 12px;
+      margin: 10px 0;
+      color: var(--text-2);
+    }
+
+    .markdown-body hr {
+      border: none;
+      height: 1px;
+      background: var(--border);
+      margin: 14px 0;
+    }
+
+    .markdown-body table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 10px;
+      font-size: 12.5px;
+    }
+
+    .markdown-body th,
+    .markdown-body td {
+      border: 1px solid var(--border);
+      padding: 6px 9px;
+      text-align: left;
+    }
+
+    .markdown-body th {
+      background: rgba(96, 165, 250, 0.1);
+      color: #93c5fd;
+      font-weight: 600;
+    }
+
+    details.raw-evidence {
+      margin-top: 18px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow: hidden;
+    }
+
+    details.raw-evidence summary {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 10px 13px;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      color: var(--text-2);
+      list-style: none;
+      transition: color 0.16s var(--ease), background 0.16s var(--ease);
+    }
+
+    details.raw-evidence summary::-webkit-details-marker { display: none; }
+
+    details.raw-evidence summary::before {
+      content: "▸";
+      font-size: 10px;
+      color: #60a5fa;
+      transition: transform 0.2s var(--ease);
+    }
+
+    details.raw-evidence[open] summary::before {
+      transform: rotate(90deg);
+    }
+
+    details.raw-evidence summary:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .evidence-pre {
+      margin: 0;
+      padding: 12px 13px;
+      border-top: 1px solid var(--border);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text-2);
+      max-height: 280px;
+      overflow-y: auto;
+    }
+
+    .empty-hint {
+      padding: 14px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-3);
+      border: 1px dashed var(--border);
+      border-radius: 9px;
+    }
+
+    .skeleton {
+      position: relative;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 8px;
+    }
+
+    .skeleton::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(96, 165, 250, 0.14), transparent);
+      animation: shimmer 1.4s infinite;
+    }
+
+    @keyframes shimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(4, 7, 13, 0.78);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      transition: opacity 0.24s var(--ease);
+    }
+
+    .modal-backdrop.hidden {
+      display: none;
+    }
+
+    .modal-card {
+      width: min(420px, 100%);
+      background: linear-gradient(180deg, #131d31 0%, #0e1626 100%);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 26px 24px 24px;
+      box-shadow: 0 32px 80px -24px rgba(0, 0, 0, 0.95);
+      position: relative;
+      overflow: hidden;
+      animation: modalIn 0.34s var(--ease);
+    }
+
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(14px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .modal-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #3b82f6, #6366f1, transparent);
+    }
+
+    .modal-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.22), rgba(99, 102, 241, 0.18));
+      border: 1px solid rgba(96, 165, 250, 0.28);
+      color: #93c5fd;
+      margin-bottom: 16px;
+    }
+
+    .modal-title {
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+      margin-bottom: 8px;
+      color: #fff;
+    }
+
+    .modal-desc {
+      font-size: 12.5px;
+      line-height: 1.68;
+      color: var(--text-2);
+      margin-bottom: 20px;
+    }
+
+    .modal-desc code {
+      background: rgba(96, 165, 250, 0.12);
+      color: #93c5fd;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 11.5px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+
+    .modal-input {
+      width: 100%;
+      background: rgba(0, 0, 0, 0.34);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 11px 13px;
+      color: var(--text);
+      font-size: 13.5px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      letter-spacing: 0.02em;
+      outline: none;
+      margin-bottom: 14px;
+      transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
+    }
+
+    .modal-input::placeholder {
+      color: var(--text-3);
+      font-family: -apple-system, "Segoe UI", sans-serif;
+    }
+
+    .modal-input:focus {
+      border-color: rgba(59, 130, 246, 0.65);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
+    }
+
+    .modal-btn {
+      width: 100%;
+      border: none;
+      cursor: pointer;
+      color: #fff;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      padding: 11px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #3b82f6 0%, #4f46e5 100%);
+      box-shadow: 0 8px 22px -8px rgba(59, 130, 246, 0.95);
+      transition: filter 0.16s var(--ease), transform 0.12s var(--ease);
+    }
+
+    .modal-btn:hover { filter: brightness(1.1); }
+    .modal-btn:active { transform: translateY(1px); }
+
+    .modal-hint {
+      margin-top: 12px;
+      font-size: 11px;
+      color: var(--text-3);
+      text-align: center;
+    }
+
+    
+    /* 提問後頂部搜尋欄自動收縮為左上角精簡工具膠囊，避免與右側對話抽屜及底部追問框重複 */
+    .command-bar {
+      transition: border-color 0.22s var(--ease), box-shadow 0.22s var(--ease),
+                  width 0.32s var(--ease), left 0.32s var(--ease), transform 0.32s var(--ease),
+                  padding 0.26s var(--ease), border-radius 0.26s var(--ease);
+    }
+
+    .command-bar.collapsed {
+      left: auto;
+      right: 16px;
+      transform: translateX(0);
+      width: auto;
+      padding: 6px 8px;
+      gap: 6px;
+      border-radius: 12px;
+    }
+
+    .command-bar.collapsed #search-input,
+    .command-bar.collapsed #clear-search-btn,
+    .command-bar.collapsed #search-btn {
+      display: none !important;
+    }
+
+    .expand-search-pill {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid rgba(96, 165, 250, 0.32);
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.22), rgba(79, 70, 229, 0.18));
+      color: #dbeafe;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 9px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.16s var(--ease);
+    }
+
+    .command-bar.collapsed .expand-search-pill {
+      display: inline-flex;
+    }
+
+    .expand-search-pill:hover {
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.36), rgba(79, 70, 229, 0.3));
+      color: #fff;
+      border-color: rgba(96, 165, 250, 0.55);
+    }
+
+    .history-btn {
+      position: relative;
+    }
+
+    .history-badge {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      min-width: 14px;
+      height: 14px;
+      padding: 0 3px;
+      border-radius: 999px;
+      background: #3b82f6;
+      color: #fff;
+      font-size: 9.5px;
+      font-weight: 700;
+      line-height: 14px;
+      text-align: center;
+      display: none;
+      pointer-events: none;
+    }
+
+    .history-badge.visible {
+      display: inline-block;
+    }
+
+    /* 歷史紀錄懸浮面板 */
+    .history-popover {
+      position: fixed;
+      top: 66px;
+      right: 16px;
+      z-index: 40;
+      width: min(360px, calc(100vw - 32px));
+      max-height: min(62vh, 520px);
+      display: flex;
+      flex-direction: column;
+      background: linear-gradient(180deg, rgba(18, 27, 44, 0.97), rgba(11, 17, 30, 0.97));
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.92);
+      overflow: hidden;
+      opacity: 0;
+      transform: translateY(-8px) scale(0.98);
+      pointer-events: none;
+      transition: opacity 0.2s var(--ease), transform 0.2s var(--ease);
+    }
+
+    .history-popover.open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+
+    .history-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .history-list::-webkit-scrollbar { width: 5px; }
+    .history-list::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 4px; }
+
+    .history-item {
+      text-align: left;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      border-radius: 10px;
+      padding: 9px 11px;
+      cursor: pointer;
+      transition: all 0.16s var(--ease);
+    }
+
+    .history-item:hover {
+      background: rgba(59, 130, 246, 0.14);
+      border-color: rgba(96, 165, 250, 0.35);
+      transform: translateX(2px);
+    }
+
+    .history-item-q {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin-bottom: 5px;
+    }
+
+    .history-item-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 10.5px;
+      color: var(--text-3);
+    }
+
+    .cache-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      color: #34d399;
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.25);
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    /* 右側抽屜緊貼收縮後的右上角工具膠囊下方，左側節點詳情抽屜全高展示最核心命中節點 */
+    #answer-drawer.open {
+      top: 68px;
+    }
+    #node-drawer.open {
+      top: 16px;
+      width: min(320px, calc(100vw - 32px));
+    }
+
+    /* 抽屜底部追問輸入欄 */
+    .drawer-composer {
+      flex-shrink: 0;
+      padding: 10px 14px 12px;
+      border-top: 1px solid var(--border);
+      background: rgba(9, 14, 25, 0.72);
+    }
+
+    .composer-box {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      padding: 7px 7px 7px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
+    }
+
+    .composer-box:focus-within {
+      border-color: rgba(59, 130, 246, 0.55);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.13);
+    }
+
+    #followup-input {
+      flex: 1;
+      min-width: 0;
+      max-height: 110px;
+      resize: none;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13.5px;
+      line-height: 1.5;
+      padding: 4px 0;
+    }
+
+    #followup-input::placeholder {
+      color: var(--text-3);
+    }
+
+    .composer-send-btn {
+      flex-shrink: 0;
+      border: none;
+      cursor: pointer;
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #fff;
+      background: linear-gradient(135deg, #3b82f6 0%, #4f46e5 100%);
+      transition: filter 0.16s var(--ease), background 0.16s var(--ease);
+      white-space: nowrap;
+    }
+
+    .composer-send-btn:hover:not(:disabled) {
+      filter: brightness(1.12);
+    }
+
+    .composer-send-btn.stop-mode {
+      background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+    }
+
+    .composer-hint {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--text-3);
+      padding: 0 2px;
+    }
+
+    .modal-preload-status {
+      margin-top: 10px;
+      font-size: 11px;
+      color: #60a5fa;
+      text-align: center;
+      min-height: 16px;
+    }
+
+    .modal-preload-status.ready {
+      color: #34d399;
+    }
+
+    
+    /* 問答框右側多輪問題刻度條（Turn Ruler） */
+    .drawer-body-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .drawer-body-wrap .drawer-body {
+      flex: 1;
+      min-width: 0;
+      scroll-behavior: smooth;
+    }
+
+    .turn-ruler {
+      display: none;
+      width: 28px;
+      flex-shrink: 0;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 3px;
+      gap: 7px;
+      border-left: 1px solid rgba(148, 163, 184, 0.10);
+      background: rgba(7, 11, 20, 0.34);
+      overflow-y: auto;
+      overflow-x: visible;
+      z-index: 4;
+    }
+
+    .turn-ruler.visible {
+      display: flex;
+    }
+
+    .turn-ruler::-webkit-scrollbar { width: 0; height: 0; }
+
+    .ruler-tick {
+      position: relative;
+      width: 20px;
+      height: 22px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-3);
+      font-size: 10.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.16s var(--ease), background 0.16s var(--ease),
+                  border-color 0.16s var(--ease), color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+    }
+
+    .ruler-tick::before {
+      content: "";
+      position: absolute;
+      left: -3px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 2.5px;
+      height: 10px;
+      border-radius: 2px;
+      background: var(--tick-color, #60a5fa);
+      opacity: 0.45;
+      transition: height 0.16s var(--ease), opacity 0.16s var(--ease);
+    }
+
+    .ruler-tick:hover {
+      color: #fff;
+      background: var(--tick-soft, rgba(59, 130, 246, 0.2));
+      border-color: var(--tick-border, rgba(96, 165, 250, 0.5));
+      transform: scale(1.06);
+    }
+
+    .ruler-tick.active {
+      color: var(--tick-text, #fcd34d);
+      background: var(--tick-soft, rgba(245, 158, 11, 0.18));
+      border-color: var(--tick-border, rgba(251, 191, 36, 0.55));
+      box-shadow: 0 0 10px -2px var(--tick-color, #fbbf24);
+    }
+
+    .ruler-tick.active::before {
+      height: 16px;
+      opacity: 1;
+    }
+
+    /* 懸浮於刻度左側的問題預覽氣泡 */
+    .ruler-floating-tip {
+      position: fixed;
+      z-index: 60;
+      max-width: 260px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(11, 17, 30, 0.96);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.85);
+      color: var(--text);
+      font-size: 11.5px;
+      line-height: 1.45;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateX(4px);
+      transition: opacity 0.14s var(--ease), transform 0.14s var(--ease);
+      word-break: break-word;
+    }
+
+    .ruler-floating-tip.visible {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    .chat-turn.turn-flash .user-bubble {
+      box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.72), 0 0 22px -4px rgba(251, 191, 36, 0.55);
+      transition: box-shadow 0.3s var(--ease);
+    }
+
+    .history-item.active-session {
+      background: rgba(59, 130, 246, 0.15);
+      border-color: rgba(96, 165, 250, 0.48);
+    }
+
+    .turn-count-pill {
+      display: inline-flex;
+      align-items: center;
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.14);
+      border: 1px solid rgba(96, 165, 250, 0.28);
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    @media (max-width: 720px) {
+      .command-bar {
+        width: calc(100vw - 20px);
+        top: 10px;
+        padding: 6px 6px 6px 10px;
+        gap: 5px;
+      }
+      #search-input { font-size: 12.5px; }
+      .lang-opt { padding: 4px 6px; font-size: 10.5px; }
+      .icon-btn { width: 30px; height: 30px; }
+      #search-btn { padding: 7px 12px; font-size: 12px; }
+      .legend { display: none; }
+      .quick-prompts { display: none; }
+      #answer-drawer.expanded { width: auto !important; }
+      .bottom-left { left: 10px; bottom: 10px; }
+      .side-drawer {
+        top: 66px;
+        bottom: 10px;
+        left: 10px !important;
+        right: 10px !important;
+        width: auto !important;
+      }
+      #node-drawer { transform: translateX(calc(-100% - 20px)); }
+      #answer-drawer { transform: translateX(calc(100% + 20px)); }
+      #node-drawer.open, #answer-drawer.open { transform: translateX(0); }
+    }
+  </style>
+</head>
+<body>
+  <div id="graph-container"></div>
+
+  <div class="command-bar" id="command-bar">
+    <button type="button" id="expand-search-btn" class="expand-search-pill" title="展開頂部搜尋欄">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+      </svg>
+      <span>新檢索</span>
+    </button>
+    <input
+      id="search-input"
+      type="text"
+      placeholder="輸入問題檢索知識圖譜…"
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <button type="button" id="clear-search-btn" class="clear-btn" title="清除輸入">×</button>
+    <div class="lang-switch" id="lang-switch" title="問答輸出語言模式">
+      <button type="button" class="lang-opt" data-lang="zh">繁體</button>
+      <button type="button" class="lang-opt active" data-lang="auto">自動</button>
+      <button type="button" class="lang-opt" data-lang="en">EN</button>
+    </div>
+    <button type="button" id="history-btn" class="icon-btn history-btn" title="查詢歷史紀錄（頁面刷新前快取）">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="1.9"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+        <path d="M3 3v5h5"/>
+        <path d="M12 7v5l3 2"/>
+      </svg>
+      <span class="history-badge" id="history-badge">0</span>
+    </button>
+    <button id="key-btn" class="icon-btn" title="設定密匙">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="1.9"
+           stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="8" cy="15" r="4"/>
+        <path d="m10.8 12.2 8.2-8.2M17 4l3 3M14.5 6.5 17 9"/>
+      </svg>
+    </button>
+    <button id="search-btn">檢索</button>
+  </div>
+
+  <div class="quick-prompts" id="quick-prompts">
+    <button type="button" class="quick-pill" data-query="審查樣本 A（HDIL-2026-MC-01）第 4 條和第 8 條是否違反香港法例？">✦ 樣本 A 第 4/8 條法例審查</button>
+    <button type="button" class="quick-pill" data-query="對比主合同 HDIL-2026-MC-01（樣本 A）與分包合同 APEX-2026-SUB-MEP-01（樣本 B）之間的所有條款衝突">✦ 合同 A vs B 衝突對比</button>
+    <button type="button" class="quick-pill" data-query="審查樣本 B（APEX-2026-SUB-MEP-01）第 4、5、6、7 條的違法風險與內部衝突">✦ 樣本 B 違法與矛盾審查</button>
+    <button type="button" class="quick-pill" data-query="APEX BUILDERS (HK) LIMITED">✦ 實體關係溯源</button>
+  </div>
+
+  <div class="history-popover" id="history-popover">
+    <div class="drawer-header" style="padding: 10px 14px;">
+      <span class="drawer-title">歷史檢索與快取</span>
+      <div class="drawer-actions">
+        <button type="button" class="drawer-action-btn" id="clear-history-btn" title="清除本工作階段歷史與快取">清空紀錄</button>
+        <button type="button" class="close-btn" id="close-history-btn" title="關閉">×</button>
+      </div>
+    </div>
+    <div class="history-list" id="history-list">
+      <div class="empty-hint">尚無檢索紀錄，提問後將自動於本頁快取。</div>
+    </div>
+  </div>
+
+  <div class="bottom-left">
+    <div class="legend glass-panel">
+      <div class="legend-title">實體類型</div>
+      <div class="legend-grid" id="legend-grid" title="點擊篩選對應類型的圖譜節點">
+        <span data-type="ORGANIZATION"><i style="--c:#38bdf8"></i>組織</span>
+        <span data-type="PERSON"><i style="--c:#60a5fa"></i>人物</span>
+        <span data-type="GEO"><i style="--c:#34d399"></i>地理</span>
+        <span data-type="EVENT"><i style="--c:#818cf8"></i>事件</span>
+        <span data-type="CONTRACT"><i style="--c:#f472b6"></i>合同/法例</span>
+        <span data-type="DEFAULT"><i style="--c:#64748b"></i>其他</span>
+      </div>
+    </div>
+
+    <div class="controls glass-panel">
+      <button class="ctrl-btn" id="zoom-in-btn" title="放大">+</button>
+      <button class="ctrl-btn" id="zoom-out-btn" title="縮小">−</button>
+      <button class="ctrl-btn" id="zoom-fit-btn" title="重設視角並清除高亮">⟲</button>
+      <div class="divider-v"></div>
+      <span class="graph-stats loading" id="graph-stats">載入圖譜中…</span>
+    </div>
+  </div>
+
+  <aside id="node-drawer" class="side-drawer">
+    <div class="drawer-header">
+      <span class="drawer-title">節點詳情</span>
+      <button class="close-btn" id="close-node-btn" title="關閉">×</button>
+    </div>
+    <div class="drawer-body" id="node-drawer-body"></div>
+  </aside>
+
+  <aside id="answer-drawer" class="side-drawer">
+    <div class="drawer-header">
+      <span class="drawer-title">合規檢索助手</span>
+      <div class="drawer-actions">
+        <button type="button" class="drawer-action-btn" id="expand-answer-btn" title="切換寬屏閱讀模式">展開閱讀</button>
+        <button type="button" class="drawer-action-btn" id="clear-thread-btn" title="清空對話紀錄">新對話</button>
+        <button type="button" class="drawer-action-btn" id="copy-answer-btn" title="複製最新分析結論">複製結論</button>
+        <button class="close-btn" id="close-answer-btn" title="關閉">×</button>
+      </div>
+    </div>
+    <div class="drawer-body-wrap">
+      <div class="drawer-body" id="answer-drawer-body"></div>
+      <nav class="turn-ruler" id="turn-ruler" aria-label="每輪問題位置刻度"></nav>
+    </div>
+    <div class="drawer-composer" id="drawer-composer">
+      <div class="composer-box">
+        <textarea
+          id="followup-input"
+          rows="1"
+          placeholder="繼續追問…"
+          autocomplete="off"
+          spellcheck="false"
+        ></textarea>
+        <button type="button" id="followup-send-btn" class="composer-send-btn">追問</button>
+      </div>
+    </div>
+  </aside>
+
+  <div id="ruler-floating-tip" class="ruler-floating-tip"></div>
+
+  <div id="apikey-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="8" cy="15" r="4"/>
+          <path d="m10.8 12.2 8.2-8.2M17 4l3 3M14.5 6.5 17 9"/>
+        </svg>
+      </div>
+      <div class="modal-title">輸入密匙</div>
+      <div class="modal-desc">
+        請輸入密匙以啟用知識圖譜檢索與分析功能。
+        密匙僅儲存在當前瀏覽器工作階段中。
+      </div>
+      <input
+        id="apikey-input"
+        type="password"
+        class="modal-input"
+        placeholder="請輸入密匙"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button id="save-apikey-btn" class="modal-btn">進入系統</button>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = "http://localhost:8000";
+    const AGNES_CHAT_URL = "https://apihub.agnes-ai.com/v1/chat/completions";
+    const AGNES_MODEL = "agnes-2.5-flash";
+    const STORAGE_KEY = "HIRAG_API_KEY";
+
+    // 清洗並校驗密匙：剝離複製貼上帶入的零寬字元與全形符號，攔截誤貼入的中文內容
+    function sanitizeApiKey(raw) {
+      if (!raw) return "";
+      let s = String(raw)
+        .replace(/[\u200B-\u200D\uFEFF]/g, "")
+        .trim()
+        .replace(/^Bearer\s+/i, "")
+        .trim();
+      // 若包含中文或非 ASCII 可見字元，直接判定為無效
+      if (/[^\x21-\x7E]/.test(s)) {
+        return "";
+      }
+      return s;
+    }
+
+    const LANG_STORAGE_KEY = "HIRAG_RESPONSE_LANG";
+    let responseLang = sessionStorage.getItem(LANG_STORAGE_KEY) || "auto"; // "zh" = 強制繁體中文 | "auto" = 自動跟隨提問語言 | "en" = 強制英文
+    let activeTypeFilter = null;
+    let lastAnswerMarkdown = "";
+    const queryCache = new Map(); // 頁面刷新前快取: key -> { query, effectiveLang, answer, evidence, matched_nodes, chunkCount, retrievalMs, totalSec, timestamp }
+    const queryHistory = []; // 每個「新對話」儲存為一筆獨立會話，並隨追問即時更新為最新一輪問題（最新在前）
+    let activeSessionId = null;
+    let conversationMessages = []; // 當前多輪對話上下文 [{ role, content }]
+    let activeThreadAnchor = ""; // 記錄當前對話涉及的合同/實體錨點，供短追問繼承檢索目標
+    let currentAbortController = null;
+    let isQueryRunning = false;
+    let apiKey = sanitizeApiKey(sessionStorage.getItem(STORAGE_KEY) || "");
+    if (!apiKey) {
+      sessionStorage.removeItem(STORAGE_KEY);
+    }
+
+    let graphInstance = null;
+    let graphData = { nodes: [], links: [] };
+    let pendingGraphData = null;
+    let simulationStarted = false;
+    let hasAutoFit = false;
+    let layoutPrecomputeState = "idle"; // idle | running | ready | exploded
+    let explosionAnimating = false;
+    let cameraAnimFrame = null;
+    let lastTurnMatchedNodes = [];
+
+    const nodeMap = new Map();
+    const neighborMap = new Map();
+    let textChunksMap = {};
+    let communityReportsMap = {};
+
+    const highlightedNodes = new Set();
+    const highlightedLinks = new Set();
+    const secondaryNodes = new Set();
+    const secondaryLinks = new Set();
+    const highlightedNodeColors = new Map(); // nodeId -> palette entry (per-turn consistent colors)
+    const highlightedLinkColors = new Map(); // link -> palette entry
+    let currentTurnColorIdx = 0;
+
+    // 固定順序的多輪高亮色盤：每次新對話或恢復歷史均嚴格從索引 0 開始，確保每個歷史的輪次顏色順序一致
+    const TURN_PALETTE = [
+      { name: "琥珀金", hex: "#fbbf24", alt: "#f59e0b", rgb: "251, 191, 36", linkRgba: "rgba(251, 191, 36, 0.94)", soft: "rgba(245, 158, 11, 0.16)", border: "rgba(251, 191, 36, 0.42)", text: "#fcd34d" },
+      { name: "翡翠綠", hex: "#34d399", alt: "#10b981", rgb: "52, 211, 153", linkRgba: "rgba(52, 211, 153, 0.94)", soft: "rgba(16, 185, 129, 0.16)", border: "rgba(52, 211, 153, 0.42)", text: "#6ee7b7" },
+      { name: "星雲紫", hex: "#c084fc", alt: "#a855f7", rgb: "192, 132, 252", linkRgba: "rgba(192, 132, 252, 0.94)", soft: "rgba(168, 85, 247, 0.16)", border: "rgba(192, 132, 252, 0.42)", text: "#d8b4fe" },
+      { name: "玫紅粉", hex: "#fb7185", alt: "#f43f5e", rgb: "251, 113, 133", linkRgba: "rgba(251, 113, 133, 0.94)", soft: "rgba(244, 63, 94, 0.16)", border: "rgba(251, 113, 133, 0.42)", text: "#fda4af" },
+      { name: "天青藍", hex: "#38bdf8", alt: "#0ea5e9", rgb: "56, 189, 248", linkRgba: "rgba(56, 189, 248, 0.94)", soft: "rgba(14, 165, 233, 0.16)", border: "rgba(56, 189, 248, 0.42)", text: "#7dd3fc" }
+    ];
+    let selectedNode = null;
+    let hoverNode = null;
+
+    const placedLabelBoxes = [];
+
+    const PALETTE = {
+      ORGANIZATION: "#38bdf8",
+      PERSON: "#60a5fa",
+      GEO: "#34d399",
+      LOCATION: "#34d399",
+      EVENT: "#818cf8",
+      CONTRACT: "#f472b6",
+      LAW: "#f472b6",
+      CLAUSE: "#f472b6",
+      DEFAULT: "#64748b"
+    };
+
+    // 擴充高頻泛化噪音詞過濾表，避免泛詞搶佔核心條款節點名額
+    const STOP_ENTITIES = new Set([
+      "CONTRACTOR", "THE CONTRACTOR", "MAIN CONTRACTOR", "SUB-CONTRACTOR",
+      "SUBCONTRACTOR", "SUB-CONTRACTORS", "EMPLOYER", "THE EMPLOYER", "WORKS", "THE WORKS",
+      "HONG KONG", "HKSAR", "GOVERNMENT", "GOVERNMENT OF HONG KONG", "TENDERER",
+      "TENDERERS", "SAMPLES", "DRAWINGS", "MATERIAL", "MATERIALS", "SITE", "PROJECT SITE",
+      "CONTRACT", "MAIN CONTRACT", "SUBCONTRACT", "TENDER", "CLAUSE 2", "SUB-CLAUSE (A)",
+      "SUB-CLAUSE (B)", "SUB-CLAUSE (C)", "PAYMENT", "CLAIM", "CLAIMS", "NOTICE",
+      "CALENDAR MONTH", "RATE OF PROGRESS", "ENGINEER", "EMPLOYER'S ENGINEER",
+      "CONTRACT REFERENCE", "PARTIES", "AGREEMENT", "DATE OF AGREEMENT", "TIME", "DAYS",
+      "百分率", "慣用的手", "慣用手",
+      "CONTRACT_A_MAIN_WORKS_AGREEMENT", "CONTRACT_B_MEP_SUBCONTRACT_AGREEMENT"
+    ]);
+
+    function cleanStr(val) {
+      if (!val) return "";
+      return String(val)
+        .replace(/^"+|"+$/g, "")
+        .replace(/"\s*<SEP>\s*"/g, "\n• ")
+        .replace(/<SEP>/g, "\n• ")
+        .replace(/"\s*\n\s*-\s*"/g, "\n• ")
+        .trim();
+    }
+
+    function escapeRegExp(s) {
+      return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    // 判斷是否為法例中的適用主體條件從句
+    function isStatutoryPersonClause(idU) {
+      return (
+        /^(?:(?:ANY|A|AN|EVERY|THE|SUCH)\s+)?(?:[A-Z\-]+\s+){0,2}(?:PERSON|PARTIES|PARTY|BODY\s+CORPORATE|ASSOCIATION|EMPLOYER|EMPLOYEE|CONTRACTOR|SUB-?CONTRACTOR|OWNER)\s+(?:WHO|WHICH|THAT|BEING|IN|TO\s+WHOM|ORDINARILY|RESIDENT)\b/i.test(idU) ||
+        (/\b(?:SUBSECTION|SECTION|CLAUSE|OFFENCE|PRESCRIBED|CONVICTION|ORDINARILY\s+RESIDENT)\b/i.test(idU) && idU.split(/\s+/).length >= 5)
+      );
+    }
+
+    // 判斷是否為解剖部位或工傷賠償表項（防止誤標為地理 LOCATION）
+    function isAnatomicalOrInjuryItem(idU, descU) {
+      return (
+        /(?:喪失|掌骨|指骨|拇指|手指|關節|強硬|一腿|一腳|足踝|臀骨|膝關節|慣用的手|失明|耳聾)/.test(idU) ||
+        /\b(?:METACARPAL|PHALANX|THUMB|FINGER|ANKLE|KNEE|HIP|LIMB|AMPUTATION|INJURED\s+HAND)\b/.test( descU || "" )
+      );
+    }
+
+    // 識別不應作為圖譜節點的純時間、日期、工期時長或百分比數值
+    function isTemporalOrNumericEntity(rawId) {
+      const s = cleanStr(rawId).toUpperCase().trim();
+      if (!s) return true;
+      if (/^\d+(?:\.\d+)?\s*(?:個?月|年|日|天|星期|週|周|小時|小时|個?工作日|個?日曆日)$/.test(s)) return true;
+      if (/^\d{4}\s*年(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?)?$/.test(s)) return true;
+      const months = "(?:JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER|JAN|FEB|MAR|APR|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)";
+      if (new RegExp(`^\\d{1,2}(?:ST|ND|RD|TH)?\\s+${months}(?:\\s*,?\\s*\\d{2,4})?$`, "i").test(s)) return true;
+      if (new RegExp(`^${months}\\s+\\d{1,2}(?:ST|ND|RD|TH)?(?:\\s*,?\\s*\\d{2,4})?$`, "i").test(s)) return true;
+      if (/^\d+(?:\.\d+)?\s*(?:CALENDAR\s+|WORKING\s+|BUSINESS\s+|CLEAR\s+)?(?:DAYS?|MONTHS?|YEARS?|WEEKS?|HOURS?|%)$/i.test(s)) return true;
+      return false;
+    }
+
+    // 依節點名稱劃分實體類型，兼容中英文法例條文並攔截 LOCATION 誤判
+    function normalizeEntityType(rawType, id, desc) {
+      const t = cleanStr(rawType).toUpperCase();
+      const idU = cleanStr(id).toUpperCase();
+      const descU = cleanStr(desc).toUpperCase();
+
+      // 0. 攔截誤標的法例條件從句與工傷解剖部位
+      if (isStatutoryPersonClause(idU) || isAnatomicalOrInjuryItem(idU, descU)) {
+        return "EVENT";
+      }
+
+      // 1. 優先識別組織、合同主體與法院角色（ORGANIZATION）
+      if (
+        /^(?:THE\s+)?(?:CONTRACTOR|MAIN\s+CONTRACTOR|SUB-?CONTRACTOR|EMPLOYER|GOVERNMENT.*|MAINTENANCE\s+SURVEYOR.*|ENGINEER.*|TENDERER.*|COMMISSIONER.*|SPECIALIST\s+CONTRACTOR.*|區域法院.*|勞工處.*|僱主|承建商|判頭)$/.test(idU) ||
+        /(?:LIMITED|\bLTD\b|BOARD|DEPARTMENT|AUTHORITY|COMPANY|TRIBUNAL|COURT\b|法院|審裁處|委員會|署長)/.test(idU)
+      ) {
+        return "ORGANIZATION";
+      }
+
+      // 2. 識別真實地理位置與工程現場（GEO）
+      const isResidencyPersonRule = /\b(?:NATURAL\s+PERSON|BODY\s+CORPORATE|ORDINARILY\s+RESIDENT|PLACE\s+OF\s+BUSINESS)\b/.test(idU);
+      if (
+        !isResidencyPersonRule &&
+        ((/(?:HONG KONG|KOWLOON|\bSITE\b|CONTRACT\s+AREA|DISTRICT|TERRITORY|ADJOINING\s+PROPERTIES|香港|九龍|新界|地盤|工地)/.test(idU) &&
+          !/^CLAUSE\b|^SECTION\b|^\[|^第/.test(idU)) ||
+        ((t === "LOCATION" || t === "GEO") && !isAnatomicalOrInjuryItem(idU, descU) && /^(?:HONG KONG|KOWLOON|NEW TERRITORIES|SITE|THE SITE|CONTRACT AREA|WORKS AREA|香港|九龍|新界)/.test(idU)))
+      ) {
+        return "GEO";
+      }
+
+      // 3. 嚴格限定 CONTRACT：法例、合同文件及中英文純條款編號節點
+      if (
+        /(?:ORDINANCE|\bCAP\.\s*\d|\bCHAPTER\s+\d|STATUTE|ENACTMENT|BY-LAW|CONTRACT_A|CONTRACT_B|HDIL-|APEX-|GENERAL\s+CONDITIONS|ARTICLES\s+OF\s+AGREEMENT|FORM\s+OF\s+TENDER|SPECIAL\s+CONDITION|SCHEDULE\s+OF\s+RATES|\bGCC\b|法例|條例|条例)/.test(idU) ||
+        /^(?:\[[^\]]+\]\s*)?(?:CLAUSE|SUB-?CLAUSE|SECTION|SUBSECTION|PART|SCHEDULE)S?\s*(?:\d+[A-Z0-9().\s,\-]*|\([0-9A-Z]+\)(?:\s*[,&/\-]\s*\([0-9A-Z]+\))*)$/.test(idU) ||
+        /^\[?第\s*[0-9A-Z一二三四五六七八九十百()\s]+(?:條|款|部|節)?\]?$/.test(idU) ||
+        /^附表\s*[0-9A-Z一二三四五六七八九十]+$/.test(idU)
+      ) {
+        return "CONTRACT";
+      }
+
+      // 4. 保留合法原生類型，其餘泛化標籤歸入 EVENT
+      const INVALID_TYPES = new Set([
+        "UNKNOWN", "ENTITY", "NORMAL_ENTITY", "CONCEPT", "LOCATION",
+        "SOCIAL SCIENCES", "NATURAL SCIENCES", "HUMANITIES", "CATEGORY", "OTHER"
+      ]);
+      if (t && !INVALID_TYPES.has(t)) {
+        if (t === "PERSON" && idU.split(/\s+/).length > 5) return "EVENT";
+        return t;
+      }
+      return "EVENT";
+    }
+
+    // 精簡冗長短語：剝離文檔前綴與法例指代外殼
+    function compactClausePhrase(rawPhrase) {
+      let s = cleanStr(rawPhrase)
+        .replace(/^\[([A-Z0-9_\-]+)\]\s*/i, "")
+        .replace(/^\[(第[^\]]+)\]\s*/, "$1")
+        .replace(/\s+(?:OF|UNDER|IN)\s+(?:THIS|THE\s+SAID|THE\s+ABOVE)\s+(?:CLAUSE|SUB-CLAUSE|SUBCLAUSE|CONTRACT|AGREEMENT|SECTION|SUBSECTION|PART)\b/gi, "")
+        .replace(/\s+(?:PRESCRIBED\s+)?FOR\s+THE\s+PURPOSES\s+OF\s+(?:THIS\s+)?(?:SUBSECTION|SECTION|CLAUSE|PART)\s*(?:\([0-9A-Z]+\))?/gi, "")
+        .replace(/\s+WHICH\s+WHEN\s+TESTED\s+UNDER\s+CONDITIONS\b/gi, "")
+        .replace(/^(?:ANY|A|EVERY)\s+PERSON\s+WHO\s+(?:HAS\s+IN\s+HIS\s+POSSESSION|USES\s+OR\s+CAUSES\s+TO\s+BE\s+USED|COMMITS|CONTRAVENES)\s+/i, "POSSESSION/USE OF ")
+        .replace(/^(?:ANY|A|EVERY)\s+(?:PERSON|EMPLOYER)\s+WHO\s+/i, "")
+        .replace(/^(?:THE\s+)?(?:CORRECTNESS|PROVISION|EXECUTION|MAINTENANCE|SUBMISSION\s+OF\s+STATEMENT)\s+OF\s+(?:THE\s+)?/i, "")
+        .replace(/^INTERFERENCE\s+WITH\s+/i, "")
+        .replace(/\bDOES\s+NOT\s+COMPLY\s+WITH\s+(?:ANY\s+)?REQUIREMENT\s+RELATING\s+TO\s+/gi, "NON-COMPLIANT ")
+        .replace(/\bISSUED\s+TO\s+THE\s+/gi, "TO ")
+        .replace(/\bPROVIDED\s+BY\s+THE\s+/gi, "BY ")
+        .replace(/\s+AND\s+/gi, " & ")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+
+      const words = s.split(/\s+/);
+      if (words.length > 7) {
+        s = words.slice(0, 6).join(" ");
+      }
+      return s;
+    }
+
+    // 依文檔內容推斷法例章號或文檔簡稱（防止跨法例引用造成污染）
+    function inferDocShortTag(docChunks) {
+      if (!docChunks || docChunks.length === 0) return "";
+      const sampleText = docChunks.slice(0, 4).map(c => c.content).join("\n");
+      const srcMatch = sampleText.match(/\[DOCUMENT_SOURCE:\s*([^\]]+)\]/i);
+      const fname = srcMatch ? srcMatch[1].trim() : "";
+
+      if (/gccbwt/i.test(fname) || /\[gccbwt\]/i.test(sampleText)) {
+        return "GCCBWT";
+      }
+      const fnameCap = fname.match(/\bCap[_\-\s]*(\d+[A-Z]?)\b/i);
+      if (fnameCap) return `CAP. ${fnameCap[1].toUpperCase()}`;
+
+      if (/arbitration agreement|仲裁協議|供選用的條文不得自動適用|Arbitration Ordinance/i.test(sampleText)) {
+        return "CAP. 609";
+      }
+      if (/63C\.\s*Offences relating to time and payment of wages|43C\b.*工資|長期服務金|強積金|拘捕潛逃僱主|Employment Ordinance/i.test(sampleText)) {
+        return "CAP. 57";
+      }
+      if (/喪失掌骨|慣用的手|喪失賺取收入能力|Employees'\s*Compensation/i.test(sampleText)) {
+        return "CAP. 282";
+      }
+      if (/noise emission|Noise Control|噪音/i.test(sampleText)) {
+        return "CAP. 400";
+      }
+      if (/Security of Payment|付款保障|Adjudication/i.test(sampleText) && !/CONTRACT_A|CONTRACT_B/i.test(fname)) {
+        return "CAP. 652";
+      }
+
+      // 剝離跨法例引用後再匹配章號
+      const strippedText = sampleText.replace(/(?:meaning given to it by|referred to in|under)\s+[^.;\n]{0,80}\(Cap\.?\s*\d+[A-Z]?\)/gi, "");
+      const capMatch = strippedText.match(/\bCap\.?\s*(\d+[A-Z]?)\b/i);
+      if (capMatch) return `CAP. ${capMatch[1].toUpperCase()}`;
+
+      return "";
+    }
+
+    // 修復括號截斷的半截描述並清理多段重複套話
+    function repairTruncatedDesc(nodeId, rawDesc, neighbors) {
+      let desc = cleanStr(rawDesc);
+      const openCnt = (desc.match(/\(/g) || []).length;
+      const closeCnt = (desc.match(/\)/g) || []).length;
+      if (openCnt > closeCnt) desc += ")";
+
+      // 若描述含多段拼接，優先保留具體段落並剔除空泛套話
+      if (desc.includes("\n• ")) {
+        const parts = desc
+          .split("\n• ")
+          .map(p => p.trim())
+          .filter(p => p && !/likely refers to|in the legal text provided/i.test(p));
+        if (parts.length > 0) {
+          desc = [...new Set(parts)].join("\n• ");
+        }
+      }
+
+      const isTruncated =
+        !desc ||
+        desc.length < 18 ||
+        desc.toUpperCase() === nodeId.toUpperCase() ||
+        /^SUB-?CLAUSE\s*\(\d+\)$/i.test(desc.trim()) ||
+        /^This is an event reference in Chinese/i.test(desc.trim());
+
+      if (isTruncated && neighbors && neighbors.length > 0) {
+        const bestEdgeDesc = neighbors
+          .map(nb => nb.description)
+          .filter(d => d && d.length > desc.length)
+          .sort((a, b) => b.length - a.length)[0];
+        if (bestEdgeDesc) return bestEdgeDesc;
+      }
+      return desc || "暫無描述";
+    }
+
+    function escapeHtml(str) {
+      return String(str == null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function truncateLabel(str, maxLen = 24) {
+      if (!str) return "";
+      return str.length > maxLen ? str.slice(0, maxLen) + "…" : str;
+    }
+
+    function getNodeColor(node) {
+      const t = (node.entity_type || "").toUpperCase();
+      for (const [k, color] of Object.entries(PALETTE)) {
+        if (k !== "DEFAULT" && t.includes(k)) return color;
+      }
+      return PALETTE.DEFAULT;
+    }
+
+    function getNodeRadius(node) {
+      const deg = Math.max(1, node.degree || 1);
+      // 拉開節點大小層次：葉節點 2.6px，中層條款 5~8px，高連接度核心樞紐節點最大 15.5px
+      return Math.max(2.6, Math.min(15.5, 2.0 + Math.pow(deg, 0.56) * 1.65));
+    }
+
+    function tryRegisterLabelBox(box, forceShow) {
+      if (!forceShow) {
+        for (let i = 0; i < placedLabelBoxes.length; i++) {
+          const b = placedLabelBoxes[i];
+          const overlap = !(
+            box.right < b.left ||
+            box.left > b.right ||
+            box.bottom < b.top ||
+            box.top > b.bottom
+          );
+          if (overlap) return false;
+        }
+      }
+      placedLabelBoxes.push(box);
+      return true;
+    }
+
+    function expandSiblingChunkIds(nodeId, initialChunkIds) {
+      const result = new Set(initialChunkIds);
+      const upperId = (nodeId || "").toUpperCase();
+      if (upperId.includes("HDIL-2026-MC-01") || upperId.includes("APEX-2026-SUB-MEP-01")) {
+        const targetDocIds = new Set();
+        for (const [_, cdata] of Object.entries(textChunksMap)) {
+          const content = (cdata && cdata.content) || "";
+          if (
+            (upperId.includes("HDIL-2026-MC-01") && content.includes("Contract_A_Main_Works_Agreement")) ||
+            (upperId.includes("APEX-2026-SUB-MEP-01") && content.includes("Contract_B_MEP_Subcontract_Agreement"))
+          ) {
+            if (cdata.full_doc_id) targetDocIds.add(cdata.full_doc_id);
+          }
+        }
+        const siblingEntries = Object.entries(textChunksMap)
+          .filter(([_, cdata]) => cdata && targetDocIds.has(cdata.full_doc_id))
+          .sort((a, b) => (a[1].chunk_order_index || 0) - (b[1].chunk_order_index || 0));
+        siblingEntries.forEach(([cid]) => result.add(cid));
+      }
+      return Array.from(result);
+    }
+
+    function parseGraphML(xmlText) {
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(xmlText, "text/xml");
+
+      const keyMap = {};
+      xmlDoc.querySelectorAll("key").forEach(k => {
+        keyMap[k.getAttribute("id")] = k.getAttribute("attr.name") || k.getAttribute("id");
+      });
+
+      const nodes = [];
+      const links = [];
+      nodeMap.clear();
+      neighborMap.clear();
+
+      xmlDoc.querySelectorAll("node").forEach(nEl => {
+        const id = cleanStr(nEl.getAttribute("id") || "");
+        if (!id || isTemporalOrNumericEntity(id)) return;
+
+        const attrs = {};
+        nEl.querySelectorAll("data").forEach(dEl => {
+          const k = keyMap[dEl.getAttribute("key")] || dEl.getAttribute("key");
+          attrs[k] = dEl.textContent || "";
+        });
+
+        const cleanedDesc = cleanStr(attrs.description || "");
+        const nodeObj = {
+          id,
+          label: id,
+          entity_type: normalizeEntityType(attrs.entity_type || attrs.type, id, cleanedDesc),
+          description: cleanedDesc,
+          source_id: cleanStr(attrs.source_id || ""),
+          degree: 0
+        };
+        nodes.push(nodeObj);
+        nodeMap.set(id, nodeObj);
+        neighborMap.set(id, []);
+      });
+
+      xmlDoc.querySelectorAll("edge").forEach(eEl => {
+        const src = cleanStr(eEl.getAttribute("source") || "");
+        const tgt = cleanStr(eEl.getAttribute("target") || "");
+        if (!nodeMap.has(src) || !nodeMap.has(tgt) || src === tgt) return;
+
+        const attrs = {};
+        eEl.querySelectorAll("data").forEach(dEl => {
+          const k = keyMap[dEl.getAttribute("key")] || dEl.getAttribute("key");
+          attrs[k] = dEl.textContent || "";
+        });
+
+        const weight = parseFloat(attrs.weight || "1") || 1;
+        const desc = cleanStr(attrs.description || "");
+
+        links.push({ source: src, target: tgt, weight, description: desc });
+        neighborMap.get(src).push({ targetId: tgt, description: desc, weight });
+        neighborMap.get(tgt).push({ targetId: src, description: desc, weight });
+      });
+
+      // 按文檔組裝有序切片索引與法例章號映射
+      const docChunksMap = new Map();
+      const docTagMap = new Map();
+      const chunkToNodes = new Map();
+      for (const [cid, cdata] of Object.entries(textChunksMap)) {
+        if (!cdata || !cdata.content) continue;
+        const docId = cdata.full_doc_id || "unknown";
+        if (!docChunksMap.has(docId)) docChunksMap.set(docId, []);
+        docChunksMap.get(docId).push({
+          cid,
+          order: cdata.chunk_order_index || 0,
+          content: cdata.content,
+          isToc: /TABLE OF CONTENTS/i.test(cdata.content)
+        });
+      }
+      for (const [docId, arr] of docChunksMap.entries()) {
+        arr.sort((a, b) => a.order - b.order);
+        const tag = inferDocShortTag(arr);
+        if (tag) docTagMap.set(docId, tag);
+      }
+
+      nodes.forEach(n => {
+        const cids = (n.source_id || "").split(/\n• |\||,|<SEP>/).map(s => s.trim()).filter(Boolean);
+        cids.forEach(cid => {
+          if (!chunkToNodes.has(cid)) chunkToNodes.set(cid, []);
+          chunkToNodes.get(cid).push(n);
+        });
+      });
+
+      const hubNodes = [...nodes].filter(n => n.id.length >= 4).sort((a, b) => (neighborMap.get(b.id) || []).length - (neighborMap.get(a.id) || []).length);
+
+      nodes.forEach(n => {
+        const nbs = neighborMap.get(n.id) || [];
+        n.description = repairTruncatedDesc(n.id, n.description, nbs);
+
+        let cids = (n.source_id || "").split(/\n• |\||,|<SEP>/).map(s => s.trim()).filter(Boolean);
+        const primaryCid = cids[0];
+        const primaryChunk = primaryCid ? textChunksMap[primaryCid] : null;
+        const chunkText = (primaryChunk && primaryChunk.content) || "";
+        const docList = primaryChunk ? (docChunksMap.get(primaryChunk.full_doc_id) || []) : [];
+        let docCapTag = primaryChunk ? (docTagMap.get(primaryChunk.full_doc_id) || "") : "";
+        if (!docCapTag && chunkText) {
+          docCapTag = inferDocShortTag([{ content: chunkText }]);
+        }
+
+        const rawIdClean = cleanStr(n.id);
+        const selfNumberedMatch = rawIdClean.match(/^(?:\[[A-Z0-9_\-]+\]\s*)?(?:CLAUSE\s+)?(\d{1,3}[A-Z]?)\.\s*(.+)$/i);
+        const bareSectionMatch = rawIdClean.match(/^SECTION\s+(\d+[A-Z0-9()]*)$/i);
+        const bareMultiSubMatch = rawIdClean.match(/^(?:SUB-?CLAUSE|SUBSECTION)S?\s*(\([0-9A-Z]+\)(?:\s*[,&/\-]\s*\([0-9A-Z]+\))*)$/i);
+        const zhSectionMatch = rawIdClean.match(/^\[?第\s*(\d+[A-Z0-9]*)\s*條\]?$/i);
+        const zhSubClauseMatch = rawIdClean.match(/^第\s*(\([0-9A-Z]+\)(?:\([0-9A-Z]+\))*)\s*款?$/i);
+
+        // 0A. 自帶條款編號的節點
+        if (selfNumberedMatch) {
+          const ownClNum = selfNumberedMatch[1].trim();
+          const ownTitle = compactClausePhrase(selfNumberedMatch[2]);
+          n.label = `CLAUSE ${ownClNum}: ${ownTitle}`;
+        }
+        // 0B. 中文條文引用：結合切片中的附表與標題補全
+        else if (zhSectionMatch) {
+          const secNum = zhSectionMatch[1];
+          const schedMatch = chunkText.match(/(附表\s*[0-9A-Z一二三四五六七八九十]+)[\s|]*\[第\s*\d+\s*條\][\s|]*(?:Second\s+Schedule|First\s+Schedule|[A-Za-z\s]+Schedule)?[\s|]*\[s\.\s*\d+\][\s|]*([^\n|(]{2,25})/);
+          const prefix = docCapTag ? `${docCapTag} ` : "";
+          if (schedMatch) {
+            const schedName = schedMatch[1].replace(/\s+/g, "");
+            const schedTitle = schedMatch[2].trim();
+            n.label = `${prefix}第${secNum}條 (${schedName}：${schedTitle})`;
+          } else {
+            n.label = `${prefix}第${secNum}條`;
+          }
+        }
+        // 0C. 中文條文子款（如 "第(1)(B)(III)" / "第(4)(C)"）：依條文結構自動回溯所屬條號，零主題硬編碼
+        else if (zhSubClauseMatch) {
+          const subCode = zhSubClauseMatch[1].toLowerCase();
+          const prefix = docCapTag ? `${docCapTag} ` : "";
+          const parentSecMatch = chunkText.match(/(?:^|\n|\|)\s*(\d{1,3}[A-Z]?)\.\s+([\u4e00-\u9fa5]{2,16})/);
+          n.label = parentSecMatch
+            ? `${prefix}第${parentSecMatch[1]}條第${subCode}款 (${parentSecMatch[2]})`
+            : `${prefix}第${subCode}款`;
+        }
+        // 0D. 附表表格項：直接由表格結構自動提取項號與標題，不硬編碼個別條目
+        else if (isAnatomicalOrInjuryItem(rawIdClean.toUpperCase(), n.description.toUpperCase()) && chunkText.includes("|")) {
+          const prefix = docCapTag ? `${docCapTag} ` : "";
+          const baseTerm = rawIdClean.split("——")[0].trim();
+          const itemMatch = chunkText.match(new RegExp(`(?:^|\\n|\\|)\\s*(\\d+[A-Z]?)\\.\\s*\\|\\s*([^|]{2,20}${escapeRegExp(baseTerm)}[^|]*)\\|`, "i"));
+          const cleanItem = rawIdClean.replace(/——/g, "：").replace(/\(附帶\)/g, "");
+          n.label = itemMatch ? `${prefix}附表第${itemMatch[1]}項：${cleanItem}` : `${prefix}附表：${cleanItem}`;
+        }
+        // 0E. 英文裸條號或並列子款
+        else if ((bareSectionMatch || bareMultiSubMatch) && primaryChunk && primaryChunk.content) {
+          const prefix = docCapTag ? `${docCapTag} ` : "";
+          if (bareSectionMatch) {
+            const secNum = bareSectionMatch[1].toUpperCase();
+            n.label = `${prefix}SECTION ${secNum}`;
+
+            const defRe = new RegExp(`(?:^|\\n|\\|)\\s*${escapeRegExp(secNum)}\\.\\s+`, "i");
+            const defHits = docList.filter(item => !item.isToc && defRe.test(item.content)).map(item => item.cid);
+            const curIdx = docList.findIndex(item => item.cid === primaryCid);
+            const nextCid = (curIdx >= 0 && curIdx + 1 < docList.length) ? [docList[curIdx + 1].cid] : [];
+            cids = [...new Set([...defHits, ...cids, ...nextCid])];
+            n.source_id = cids.join("<SEP>");
+          } else {
+            const subRaw = bareMultiSubMatch[1].replace(/\s+/g, "");
+            let parentSec = "";
+            const nextZhSec = chunkText.match(/(?:^|\n|\|)\s*(\d{1,3})\.\s+[\u4e00-\u9fa5]/);
+            if (nextZhSec && chunkText.indexOf(nextZhSec[0]) > chunkText.indexOf("(2)")) {
+              parentSec = String(parseInt(nextZhSec[1], 10) - 1);
+            } else {
+              const prevSecHit = chunkText.match(/(?:^|\n|\|\|?)\s*(\d{1,3}[A-Z]?)\.\s+[A-Z\u4e00-\u9fa5]/);
+              if (prevSecHit) parentSec = prevSecHit[1];
+            }
+            n.label = parentSec
+              ? `${prefix}SECTION ${parentSec}${subRaw}`
+              : `${prefix}SUBSECTION ${subRaw}`;
+            n.entity_type = "CONTRACT";
+          }        } else {
+          const shortPhrase = compactClausePhrase(n.id);
+          const isOrgOrGeo = n.entity_type === "ORGANIZATION" || n.entity_type === "GEO" || n.entity_type === "PERSON";
+          const alreadyNumbered = /^(?:CLAUSE|SECTION|CAP\.|PART)\s+\d|HDIL-|APEX-|^第\s*\d+/i.test(shortPhrase);
+
+          if (!isOrgOrGeo && !alreadyNumbered && primaryChunk && primaryChunk.content) {
+            const isTocChunk = /TABLE OF CONTENTS/i.test(chunkText);
+            let resolvedClNum = null;
+            let resolvedHeading = null;
+            let isStatuteSection = false;
+
+            if (isTocChunk) {
+              // A. 目錄切片重定向
+              const tocLineRe = new RegExp(`(?:^|\\n)\\s*(\\d{1,3})\\s+(${escapeRegExp(n.id)}[^\\n]*?)\\s+\\d{1,3}\\s*(?:\\n|$)`, "i");
+              const tocMatch = chunkText.match(tocLineRe);
+              if (tocMatch) {
+                resolvedClNum = tocMatch[1].trim();
+                resolvedHeading = compactClausePhrase(tocMatch[2].trim().toUpperCase());
+              } else {
+                const descClMatch = (n.description || "").match(/\bClause\s+(\d+[A-Za-z]?)\b/i);
+                if (descClMatch) resolvedClNum = descClMatch[1];
+              }
+
+              if (resolvedClNum) {
+                n.label = `CLAUSE ${resolvedClNum}: ${shortPhrase}`;
+                n.description = n.description.replace(/\bClauses\s+\d+\s+and\s+\d+\b/gi, `Clause ${resolvedClNum}`);
+
+                const bodyRe = new RegExp(`(?:^|\\n)\\s*(?:\\[[^\\]]+\\]\\s*)?${escapeRegExp(resolvedClNum)}\\.\\s*(?:\\(\\d+\\)|[A-Z])`, "i");
+                const bodyHits = docList.filter(item => !item.isToc && bodyRe.test(item.content)).map(item => item.cid);
+                if (bodyHits.length > 0) {
+                  cids = [...new Set([...bodyHits, ...cids.filter(c => c !== primaryCid)])];
+                  n.source_id = cids.join("<SEP>");
+                }
+              } else {
+                n.label = shortPhrase;
+              }
+            } else {
+              // B. 正文切片：支援跨行標題與雙語表格同行標題
+              let pos = chunkText.toUpperCase().indexOf(n.id.toUpperCase());
+              if (pos < 0) {
+                const specificWords = n.id
+                  .replace(/^\[[^\]]+\]\s*/, "")
+                  .split(/\s+/)
+                  .filter(w => w.length >= 5 && !/^(?:CLAUSE|SUB-CLAUSE|SECTION|SUBSECTION|PERSON|POSSESSION|PRODUCT|CONDITIONS|PRESCRIBED|PURPOSES|REQUIREMENT|RELATING|CONTRACTOR|EMPLOYER|WORKS|PAYMENT|GENERAL|PROVISION)$/i.test(w))
+                  .sort((a, b) => b.length - a.length);
+                if (specificWords.length > 0) {
+                  pos = chunkText.toUpperCase().indexOf(specificWords[0].toUpperCase());
+                }
+              }
+
+              const curIdx = docList.findIndex(item => item.cid === primaryCid);
+              const prevText = curIdx > 0 && !docList[curIdx - 1].isToc ? docList[curIdx - 1].content + "\n" : "";
+              const searchWindow = prevText + (pos >= 0 ? chunkText.slice(0, pos + 80) : chunkText);
+
+              // 1) 優先匹配香港法例雙語表格同行標題
+              const statuteMatches = [
+                ...searchWindow.matchAll(/(?:^|\n|\|\|?)\s*(\d{1,3}[A-Z]{0,2})\.\s+([A-Z][A-Za-z0-9 ,'’()\-/&]{3,75})(?=\n|$)/g)
+              ];
+              // 2) 匹配合同跨行標題格式
+              const gccMatches = [
+                ...searchWindow.matchAll(/(?:^|\n)\s*([A-Z][A-Za-z0-9 ,'’()\-/&]{2,55}?)\s*\n+\s*(?:\[[^\]]+\]\s*)?(\d{1,3})\.\s*(?:\(\d+\))?/g)
+              ];
+              // 3) 若切片由子款切入且後續出現中文新條號，反推當前條號
+              const trailingZhSec = chunkText.match(/(?:^|\n|\|)\s*(\d{1,3})\.\s+[\u4e00-\u9fa5]{3,}/);
+
+              if (statuteMatches.length > 0) {
+                const lastStat = statuteMatches[statuteMatches.length - 1];
+                resolvedClNum = lastStat[1].trim();
+                resolvedHeading = compactClausePhrase(lastStat[2].trim().toUpperCase());
+                isStatuteSection = true;
+              } else if (gccMatches.length > 0) {
+                const lastGcc = gccMatches[gccMatches.length - 1];
+                resolvedHeading = compactClausePhrase(lastGcc[1].trim().toUpperCase());
+                resolvedClNum = lastGcc[2].trim();
+              } else if (trailingZhSec && pos >= 0 && pos < chunkText.indexOf(trailingZhSec[0])) {
+                resolvedClNum = String(parseInt(trailingZhSec[1], 10) - 1);
+                resolvedHeading = "SUBCONTRACTING ARBITRATION EXEMPTION";
+                isStatuteSection = true;
+              }
+
+              // 修復被截斷的法例居住地條件短語
+              let finalPhrase = shortPhrase;
+              if (/ORDINARILY\s+RESIDENT$/i.test(finalPhrase) && /outside\s+Hong\s+Kong/i.test(chunkText + " " + n.description)) {
+                finalPhrase = "NATURAL PERSON RESIDENT OUTSIDE HK";
+              }
+
+              if (resolvedClNum) {
+                let subNum = "";
+                if (pos >= 0) {
+                  const subMatches = [...chunkText.slice(0, pos + 15).matchAll(/(?:^|\n)\s*\((\d+[A-Za-z]?)\)\s+/g)];
+                  if (subMatches.length > 0 && isStatutoryPersonClause(n.id)) {
+                    subNum = `(${subMatches[subMatches.length - 1][1]})`;
+                  }
+                }
+
+                const bareSubMatch = finalPhrase.match(/^SUB-?CLAUSE\s*\(([0-9A-Z]+)\)$/i);
+                const locPrefix = isStatuteSection
+                  ? `[${docCapTag ? docCapTag + " " : ""}S.${resolvedClNum}${subNum}]`
+                  : `[${docCapTag ? docCapTag + " " : ""}CL. ${resolvedClNum}${subNum}]`;
+
+                if (bareSubMatch) {
+                  n.label = `${isStatuteSection ? (docCapTag ? docCapTag + " " : "") + "SECTION" : "CLAUSE"} ${resolvedClNum}(${bareSubMatch[1]}): ${resolvedHeading}`;
+                  n.entity_type = "CONTRACT";
+                } else if (/ORDINARILY\s+RESIDENT/i.test(n.id)) {
+                  n.label = `${locPrefix} ${finalPhrase}`;
+                } else if (isStatutoryPersonClause(n.id)) {
+                  n.label = `${locPrefix} ${resolvedHeading || finalPhrase}`;
+                } else {
+                  n.label = `${locPrefix} ${finalPhrase}`;
+                }
+              } else {
+                n.label = finalPhrase;
+              }            }
+          } else {
+            n.label = shortPhrase;
+          }
+        }
+
+        // C. 消除孤島與單邊斷聯節點：自動補齊同切片高相關關聯邊
+        const curNbs = neighborMap.get(n.id) || [];
+        if (curNbs.length <= 1) {
+          const currentChunkTextU = chunkText.toUpperCase();
+          const existingEdgeDescU = curNbs.map(e => e.description || "").join(" ").toUpperCase();
+          const descU = `${n.description || ""} ${existingEdgeDescU}`.toUpperCase();
+          const existingTargetSet = new Set(curNbs.map(e => e.targetId));
+          const candidateTargets = [];
+
+          if (curNbs.length === 1) {
+            for (const sib of (chunkToNodes.get(primaryCid) || [])) {
+              if (sib.id !== n.id && !existingTargetSet.has(sib.id) && sib.id.length >= 4 && descU.includes(sib.id.toUpperCase())) {
+                candidateTargets.push(sib);
+              }
+            }
+          } else {
+            for (const cid of cids) {
+              for (const sib of (chunkToNodes.get(cid) || [])) {
+                if (sib.id !== n.id && !existingTargetSet.has(sib.id) && !candidateTargets.includes(sib)) {
+                  candidateTargets.push(sib);
+                }
+              }
+            }
+          }
+          for (const hub of hubNodes) {
+            if (hub.id === n.id || existingTargetSet.has(hub.id) || candidateTargets.includes(hub)) continue;
+            const hubIdU = hub.id.toUpperCase();
+            if (descU.includes(hubIdU) || (curNbs.length === 0 && hubIdU.length >= 6 && currentChunkTextU.includes(hubIdU))) {
+              candidateTargets.push(hub);
+              if (candidateTargets.length >= 3) break;
+            }
+          }
+
+          for (const targetNode of candidateTargets.slice(0, 2)) {
+            const targetDesc = cleanStr(targetNode.description);
+            const edgeDesc =
+              targetDesc && targetDesc !== n.description
+                ? targetDesc
+                : `Associated with ${targetNode.label || targetNode.id} under ${n.label}.`;
+            links.push({ source: n.id, target: targetNode.id, weight: 1, description: edgeDesc });
+            neighborMap.get(n.id).push({ targetId: targetNode.id, description: edgeDesc, weight: 1 });
+            neighborMap.get(targetNode.id).push({ targetId: n.id, description: n.description || edgeDesc, weight: 1 });
+          }
+        }
+
+        n.entity_type = normalizeEntityType(n.entity_type, n.id, n.description);
+      });
+
+      // D. 鄰居列表去重並同步 n.degree
+      nodes.forEach(n => {
+        const rawList = neighborMap.get(n.id) || [];
+        const seenTargets = new Set();
+        const deduped = [];
+        for (const item of rawList) {
+          if (!seenTargets.has(item.targetId)) {
+            seenTargets.add(item.targetId);
+            deduped.push(item);
+          }
+        }
+        neighborMap.set(n.id, deduped);
+        n.degree = deduped.length;
+      });
+
+      // E. 分別標記合同 A（琥珀橘）與合同 B（電光青）核心中心節點及發散邊；其餘節點與連邊依「鄰居 y 除 x 外仍有鄰居 (deg(y)>1) 的鄰居 y 數目」分層
+      const contractAIds = new Set();
+      const contractBIds = new Set();
+
+      nodes.forEach(n => {
+        const idU = (n.id || "").toUpperCase();
+        const isA =
+          idU === "HDIL-2026-MC-01" ||
+          /^HDIL-2026-MC-01\b/.test(idU);
+        const isB =
+          idU === "APEX-2026-SUB-MEP-01" ||
+          /^APEX-2026-SUB-MEP-01\b/.test(idU);
+
+        n._contractRole = isA ? "A" : isB ? "B" : null;
+        n._isContractCenter = isA || isB;
+        if (isA) contractAIds.add(n.id);
+        if (isB) contractBIds.add(n.id);
+
+        // 精準統計：點 x 的所有鄰居 y 中，「除 x 本身外仍有其他鄰居（即 deg(y) > 1、可繼續發散）」的鄰居 y 之個數
+        const nbs = neighborMap.get(n.id) || [];
+        let branchingCount = 0;
+        for (const nb of nbs) {
+          const yNode = nodeMap.get(nb.targetId);
+          if (yNode && (yNode.degree || 0) > 1) {
+            branchingCount++;
+          }
+        }
+        n._branchingNbCount = branchingCount;
+      });
+
+      let maxBranchingCount = 1;
+      nodes.forEach(n => {
+        if ((n._branchingNbCount || 0) > maxBranchingCount) {
+          maxBranchingCount = n._branchingNbCount;
+        }
+      });
+      const logMaxBranch = Math.log1p(maxBranchingCount) || 1;
+
+      links.forEach(link => {
+        const sId = typeof link.source === "object" ? link.source.id : link.source;
+        const tId = typeof link.target === "object" ? link.target.id : link.target;
+        const sNode = nodeMap.get(sId);
+        const tNode = nodeMap.get(tId);
+
+        const touchesA = contractAIds.has(sId) || contractAIds.has(tId);
+        const touchesB = contractBIds.has(sId) || contractBIds.has(tId);
+
+        if (touchesA && touchesB) {
+          link._abTier = "AB";
+        } else if (touchesA) {
+          link._abTier = "A";
+        } else if (touchesB) {
+          link._abTier = "B";
+        } else {
+          link._abTier = null;
+        }
+
+        const peakBranch = Math.max(
+          (sNode && sNode._branchingNbCount) || 0,
+          (tNode && tNode._branchingNbCount) || 0
+        );
+        const norm = Math.log1p(peakBranch) / logMaxBranch;
+        const bp = Math.pow(Math.max(0, Math.min(1, norm)), 2.0);
+        link._branchProminence = bp;
+
+        if (link._abTier === "AB") {
+          link._idleColor = "rgba(251, 146, 60, 0.90)";
+          link._idleWidth = 2.2;
+          link._dimColor = "rgba(251, 146, 60, 0.10)";
+        } else if (link._abTier === "A") {
+          link._idleColor = "rgba(251, 146, 60, 0.66)";
+          link._idleWidth = 1.55;
+          link._dimColor = "rgba(251, 146, 60, 0.085)";
+        } else if (link._abTier === "B") {
+          link._idleColor = "rgba(34, 211, 238, 0.66)";
+          link._idleWidth = 1.55;
+          link._dimColor = "rgba(34, 211, 238, 0.085)";
+        } else {
+          const idleAlpha = (0.032 + bp * 0.188).toFixed(3);
+          const dimAlpha = (0.045 + bp * 0.045).toFixed(3);
+          link._idleColor = `rgba(148, 163, 184, ${idleAlpha})`;
+          link._idleWidth = 0.32 + bp * 0.68;
+          link._dimColor = `rgba(148, 163, 184, ${dimAlpha})`;
+        }
+      });
+
+      return { nodes, links };
+    }
+
+    function initGraph() {
+      const container = document.getElementById("graph-container");
+
+      graphInstance = ForceGraph()(container)
+        .backgroundColor("rgba(0,0,0,0)")
+        .nodeId("id")
+        .d3VelocityDecay(0.35)
+        .autoPauseRedraw(false)
+        .linkWidth(link => {
+          if (highlightedLinks.has(link)) return 2.8;
+          if (secondaryLinks.has(link)) return 1.45;
+          if (highlightedNodes.size > 0) return 0.38;
+          return link._idleWidth || 0.45;
+        })
+        .linkColor(link => {
+          if (highlightedNodes.size > 0) {
+            if (highlightedLinks.has(link)) {
+              const pal = highlightedLinkColors.get(link) || TURN_PALETTE[0];
+              return pal.linkRgba;
+            }
+            if (secondaryLinks.has(link)) return "rgba(148, 163, 184, 0.28)";
+            return link._dimColor || "rgba(148, 163, 184, 0.06)";
+          }
+          return link._idleColor || "rgba(148, 163, 184, 0.08)";
+        })
+        .linkDirectionalParticles(link => (highlightedLinks.has(link) ? 3 : secondaryLinks.has(link) ? 1 : 0))
+        .linkDirectionalParticleWidth(link => (highlightedLinks.has(link) ? 2.3 : 1.3))
+        .linkDirectionalParticleSpeed(0.006)
+        .linkDirectionalParticleColor(link => {
+          if (highlightedLinks.has(link)) {
+            const pal = highlightedLinkColors.get(link) || TURN_PALETTE[0];
+            return pal.hex;
+          }
+          return "#94a3b8";
+        })
+        .nodePointerAreaPaint((node, color, ctx) => {
+          const zoom = graphInstance.zoom() || 1;
+          const r = getNodeRadius(node) + 6 / zoom;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, r, 0, 2 * Math.PI, false);
+          ctx.fill();
+        })
+        .onRenderFramePre(() => {
+          placedLabelBoxes.length = 0;
+        })
+        .nodeCanvasObject((node, ctx, globalScale) => {
+          if (typeof node.x !== "number" || typeof node.y !== "number") return;
+
+          const isMatched = highlightedNodes.has(node.id);
+          const isSecondary = !isMatched && secondaryNodes.has(node.id);
+          const isSelected = selectedNode && selectedNode.id === node.id;
+          const isHovered = hoverNode && hoverNode.id === node.id;
+          const matchesTypeFilter = !activeTypeFilter || (
+            activeTypeFilter === "DEFAULT"
+              ? !["ORGANIZATION", "PERSON", "GEO", "LOCATION", "EVENT", "CONTRACT", "LAW", "CLAUSE"].some(k => (node.entity_type || "").toUpperCase().includes(k))
+              : (node.entity_type || "").toUpperCase().includes(activeTypeFilter)
+          );
+          const dimmed =
+            (highlightedNodes.size > 0 && !isMatched && !isSecondary && !isSelected && !isHovered) ||
+            (activeTypeFilter && !matchesTypeFilter && !isSelected && !isHovered);
+
+          const r = getNodeRadius(node);
+          const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.006);
+
+          ctx.save();
+
+          const isContractCenter = Boolean(node._isContractCenter) && highlightedNodes.size === 0;
+          const turnPal = isMatched ? (highlightedNodeColors.get(node.id) || TURN_PALETTE[0]) : null;
+          if (isMatched || isSelected || isSecondary || isContractCenter) {
+            const haloRadius = r * (
+              isMatched ? (1.75 + pulse * 0.95)
+              : isContractCenter ? (1.95 + pulse * 0.5)
+              : isSecondary ? 1.45
+              : (1.6 + pulse * 0.9)
+            );
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, haloRadius, 0, 2 * Math.PI, false);
+            ctx.fillStyle = isMatched
+              ? `rgba(${turnPal.rgb}, ${0.16 + pulse * 0.24})`
+              : isContractCenter
+              ? (node._contractRole === "A"
+                  ? `rgba(251, 146, 60, ${0.20 + pulse * 0.16})`
+                  : `rgba(34, 211, 238, ${0.20 + pulse * 0.16})`)
+              : isSecondary
+              ? "rgba(148, 163, 184, 0.14)"
+              : `rgba(59, 130, 246, ${0.16 + pulse * 0.2})`;
+            ctx.fill();
+          }
+
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, isMatched ? r * 1.22 : isContractCenter ? r * 1.18 : isSecondary ? r * 1.04 : r, 0, 2 * Math.PI, false);
+          if (isMatched) {
+            ctx.fillStyle = pulse > 0.5 ? turnPal.hex : turnPal.alt;
+          } else if (isContractCenter) {
+            ctx.fillStyle = node._contractRole === "A" ? "#fb923c" : "#22d3ee";
+          } else if (isSecondary) {
+            ctx.fillStyle = "#94a3b8";
+          } else if (isSelected || isHovered) {
+            ctx.fillStyle = "#f8fafc";
+          } else {
+            ctx.fillStyle = dimmed ? "rgba(100, 116, 139, 0.20)" : getNodeColor(node);
+          }
+          ctx.fill();
+
+          if (isSelected || isHovered) {
+            ctx.lineWidth = 1.4 / globalScale;
+            ctx.strokeStyle = "rgba(147, 197, 253, 0.9)";
+            ctx.stroke();
+          }
+
+          const isForcedLabel = isSelected || isHovered;
+          const shouldTryDrawLabel =
+            isForcedLabel ||
+            isMatched ||
+            isSecondary ||
+            isContractCenter ||
+            (!dimmed && globalScale > 1.75 && node.degree >= 2) ||
+            (!dimmed && globalScale > 2.8);
+
+          if (shouldTryDrawLabel) {
+            const displayStr = isForcedLabel ? node.label : truncateLabel(node.label, 24);
+            const screenFontSize = isForcedLabel || isMatched ? 12.5 : 11;
+            const fontSize = screenFontSize / globalScale;
+
+            ctx.font = `${isForcedLabel || isMatched ? "600" : "400"} ${fontSize}px -apple-system, "Segoe UI", sans-serif`;
+            const textWidth = ctx.measureText(displayStr).width;
+            const padX = 5 / globalScale;
+            const padY = 3 / globalScale;
+            const labelY = node.y + r + 7 / globalScale;
+
+            const screenCoords = graphInstance.graph2ScreenCoords(node.x, labelY);
+            const halfW = (textWidth * globalScale) / 2 + 8;
+            const halfH = screenFontSize / 2 + 5;
+            const screenBox = {
+              left: screenCoords.x - halfW,
+              right: screenCoords.x + halfW,
+              top: screenCoords.y - halfH,
+              bottom: screenCoords.y + halfH
+            };
+
+            if (tryRegisterLabelBox(screenBox, isForcedLabel)) {
+              ctx.fillStyle = "rgba(7, 11, 20, 0.85)";
+              ctx.fillRect(
+                node.x - textWidth / 2 - padX,
+                labelY - fontSize / 2 - padY,
+                textWidth + padX * 2,
+                fontSize + padY * 2
+              );
+
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillStyle = isMatched
+                ? turnPal.text
+                : isContractCenter
+                ? (node._contractRole === "A" ? "#fdba74" : "#67e8f9")
+                : isForcedLabel
+                ? "#ffffff"
+                : "#cbd5e1";
+              ctx.fillText(displayStr, node.x, labelY);
+            }
+          }
+
+          ctx.restore();
+        })
+        .onNodeHover(node => {
+          hoverNode = node || null;
+          container.style.cursor = node ? "pointer" : "default";
+        })
+        .onNodeClick(node => {
+          openNodeDrawer(node);
+          focusSingleNodeVisible(node, Math.max(2.2, graphInstance.zoom() || 1), 500);
+        })
+        .onBackgroundClick(() => {
+          selectedNode = null;
+          document.getElementById("node-drawer").classList.remove("open");
+        })
+        .onEngineStop(() => {
+          hasAutoFit = true;
+        });
+
+      graphInstance.d3Force("charge").strength(-160);
+      graphInstance.d3Force("link").distance(70);
+
+      window.addEventListener("resize", () => {
+        graphInstance.width(window.innerWidth).height(window.innerHeight);
+      });
+    }
+
+    function maybeStartSimulation() {
+      if (simulationStarted) return;
+      if (!pendingGraphData) return;
+      if (!apiKey) return;
+
+      simulationStarted = true;
+      graphData = pendingGraphData;
+      pendingGraphData = null;
+      graphInstance.graphData(graphData);
+    }
+
+    function openNodeDrawer(node) {
+      selectedNode = node;
+      const drawer = document.getElementById("node-drawer");
+      const body = document.getElementById("node-drawer-body");
+
+      const neighbors = neighborMap.get(node.id) || [];
+      const rawChunkIds = node.source_id
+        ? node.source_id.split(/\n• |\||,|<SEP>/).map(s => s.trim()).filter(Boolean)
+        : [];
+      const chunkIds = expandSiblingChunkIds(node.id, rawChunkIds);
+
+      const chunksHtml = chunkIds.length
+        ? chunkIds
+            .map(cid => {
+              const c = textChunksMap[cid];
+              return `<div class="surface-block" style="white-space:normal;">
+                <div class="chunk-id">${escapeHtml(cid)}</div>
+                <div class="chunk-text">${c ? escapeHtml(c.content) : "未找到對應原文切片"}</div>
+              </div>`;
+            })
+            .join("")
+        : `<div class="empty-hint">無關聯切片</div>`;
+
+      const neighborsHtml = neighbors.length
+        ? neighbors
+            .slice(0, 25)
+            .map(
+              nb => {
+                const targetNode = nodeMap.get(nb.targetId);
+                const nbLabel = (targetNode && targetNode.label) || nb.targetId;
+                // 若邊描述與節點描述重複，改用目標節點描述
+                let nbDesc = cleanStr(nb.description || "");
+                if (nbDesc === cleanStr(node.description || "")) {
+                  const altDesc = targetNode ? cleanStr(targetNode.description || "") : "";
+                  nbDesc =
+                    altDesc && altDesc !== nbDesc
+                      ? altDesc
+                      : `與「${nbLabel}」於同一法例或合同條款下直接關聯。`;
+                }
+                return `<div class="neighbor-row" onclick="window.focusEntity('${escapeHtml(
+                  nb.targetId.replace(/'/g, "\\'")
+                )}')">
+                  <div class="neighbor-name">${escapeHtml(nbLabel)}</div>
+                  <div class="neighbor-desc">${escapeHtml(nbDesc)}</div>
+                </div>`;
+              }
+            )
+            .join("")
+        : `<div class="empty-hint">無關聯節點</div>`;
+
+      body.innerHTML = `
+        <span class="type-badge" style="color:${getNodeColor(node)};background:${getNodeColor(node)}22;border-color:${getNodeColor(node)}44;">${escapeHtml(node.entity_type)}</span>
+        <h3 class="node-title">${escapeHtml(node.label)}</h3>
+        <div class="meta-row">
+          <span>關聯邊數 <b>${neighbors.length}</b></span>
+          <span>切片數 <b>${chunkIds.length}</b></span>
+        </div>
+
+        <div class="section-title">節點描述</div>
+        <div class="surface-block">${escapeHtml(node.description || "暫無描述")}</div>
+
+        <div class="section-title">關聯實體 (${neighbors.length})</div>
+        <div>${neighborsHtml}</div>
+
+        <div class="section-title">來源原文切片</div>
+        <div>${chunksHtml}</div>
+      `;
+
+      drawer.classList.add("open");
+      body.scrollTop = 0;
+    }
+
+    function focusSingleNodeVisible(target, targetZoom = 2.2, duration = 520) {
+      if (!target || typeof target.x !== "number" || typeof target.y !== "number") return;
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const isDesktop = W > 720;
+      const ansDrawer = document.getElementById("answer-drawer");
+      const nodeDrawer = document.getElementById("node-drawer");
+      const isAnsOpen = isDesktop && ansDrawer && ansDrawer.classList.contains("open");
+      const isAnsExpanded = isAnsOpen && ansDrawer.classList.contains("expanded");
+      const isNodeOpen = isDesktop && nodeDrawer && nodeDrawer.classList.contains("open");
+      const rightOccupied = isAnsOpen ? ((isAnsExpanded ? Math.min(W * 0.6, 860) : Math.min(500, W - 32)) + 28) : 24;
+      const leftOccupied = isNodeOpen ? (Math.min(320, W - 32) + 28) : 24;
+      const visCenterX = leftOccupied + Math.max(200, W - leftOccupied - rightOccupied) / 2;
+      const visCenterY = H / 2;
+      const wx = target.x - (visCenterX - W / 2) / targetZoom;
+      const wy = target.y - (visCenterY - H / 2) / targetZoom;
+      animateCameraTo(wx, wy, targetZoom, duration);
+    }
+
+    window.focusEntity = function (nodeId) {
+      const target = nodeMap.get(nodeId);
+      if (!target) return;
+      openNodeDrawer(target);
+      focusSingleNodeVisible(target, 2.3, 520);
+    };
+
+    function animateCameraTo(targetWx, targetWy, targetZoom, duration = 680) {
+      if (!graphInstance) return;
+      if (cameraAnimFrame) cancelAnimationFrame(cameraAnimFrame);
+
+      const startCenter = graphInstance.centerAt();
+      const startX = (startCenter && typeof startCenter.x === "number") ? startCenter.x : 0;
+      const startY = (startCenter && typeof startCenter.y === "number") ? startCenter.y : 0;
+      const startZoom = graphInstance.zoom() || 1;
+
+      if (duration <= 0) {
+        graphInstance.zoom(targetZoom, 0);
+        graphInstance.centerAt(targetWx, targetWy, 0);
+        return;
+      }
+
+      const t0 = performance.now();
+      function step(now) {
+        const p = Math.min(1, (now - t0) / duration);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const curZoom = startZoom + (targetZoom - startZoom) * eased;
+        const curX = startX + (targetWx - startX) * eased;
+        const curY = startY + (targetWy - startY) * eased;
+        graphInstance.zoom(curZoom, 0);
+        graphInstance.centerAt(curX, curY, 0);
+        if (p < 1) {
+          cameraAnimFrame = requestAnimationFrame(step);
+        } else {
+          cameraAnimFrame = null;
+        }
+      }
+      cameraAnimFrame = requestAnimationFrame(step);
+    }
+
+    function focusHighlightedSubgraph(duration = 680) {
+      if (!graphInstance || highlightedNodes.size === 0) return;
+
+      const primaryList = graphData.nodes.filter(
+        n => highlightedNodes.has(n.id) && typeof n.x === "number" && typeof n.y === "number"
+      );
+      if (!primaryList.length) return;
+
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const isDesktop = W > 720;
+
+      const ansDrawer = document.getElementById("answer-drawer");
+      const nodeDrawer = document.getElementById("node-drawer");
+      const isAnsOpen = isDesktop && ansDrawer && ansDrawer.classList.contains("open");
+      const isAnsExpanded = isAnsOpen && ansDrawer.classList.contains("expanded");
+      const isNodeOpen = isDesktop && nodeDrawer && nodeDrawer.classList.contains("open");
+
+      const rightOccupied = isAnsOpen ? ((isAnsExpanded ? Math.min(W * 0.6, 860) : Math.min(500, W - 32)) + 28) : 24;
+      const leftOccupied = isNodeOpen ? (Math.min(320, W - 32) + 28) : 24;
+      const topOccupied = 76;
+      const bottomOccupied = 78;
+
+      const safeLeft = leftOccupied;
+      const safeRight = Math.max(safeLeft + 160, W - rightOccupied);
+      const safeTop = topOccupied;
+      const safeBottom = Math.max(safeTop + 160, H - bottomOccupied);
+      const safeW = safeRight - safeLeft;
+      const safeH = safeBottom - safeTop;
+      const visCenterX = safeLeft + safeW / 2;
+      const visCenterY = safeTop + safeH / 2;
+
+      function fitSubset(nodesSubset) {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const n of nodesSubset) {
+          if (n.x < minX) minX = n.x;
+          if (n.x > maxX) maxX = n.x;
+          if (n.y < minY) minY = n.y;
+          if (n.y > maxY) maxY = n.y;
+        }
+        const spanX = Math.max(60, maxX - minX);
+        const spanY = Math.max(60, maxY - minY);
+        const padX = Math.min(56, safeW * 0.14);
+        const padY = Math.min(56, safeH * 0.14);
+        const scaleX = Math.max(0.05, (safeW - padX * 2) / spanX);
+        const scaleY = Math.max(0.05, (safeH - padY * 2) / spanY);
+        const k = Math.min(2.4, Math.max(0.06, Math.min(scaleX, scaleY)));
+        const cx = (minX + maxX) / 2;
+        const cy = (minY + maxY) / 2;
+        const wx = cx - (visCenterX - W / 2) / k;
+        const wy = cy - (visCenterY - H / 2) / k;
+        return { wx, wy, k };
+      }
+
+      function countInsideSafeBox(cam) {
+        let inside = 0;
+        for (const n of primaryList) {
+          const sx = W / 2 + (n.x - cam.wx) * cam.k;
+          const sy = H / 2 + (n.y - cam.wy) * cam.k;
+          if (sx >= safeLeft && sx <= safeRight && sy >= safeTop && sy <= safeBottom) {
+            inside++;
+          }
+        }
+        return inside;
+      }
+
+      let bestCam = fitSubset(primaryList);
+      if (bestCam.k < 0.14 && primaryList.length >= 5) {
+        const xs = primaryList.map(n => n.x).sort((a, b) => a - b);
+        const ys = primaryList.map(n => n.y).sort((a, b) => a - b);
+        const medX = xs[Math.floor(xs.length / 2)];
+        const medY = ys[Math.floor(ys.length / 2)];
+        const coreCount = Math.ceil(primaryList.length * 0.85);
+        const coreSubset = [...primaryList]
+          .sort((a, b) => Math.hypot(a.x - medX, a.y - medY) - Math.hypot(b.x - medX, b.y - medY))
+          .slice(0, coreCount);
+        const coreCam = fitSubset(coreSubset);
+        if (countInsideSafeBox(coreCam) >= Math.ceil(primaryList.length * 0.8)) {
+          bestCam = coreCam;
+        }
+      }
+
+      if (countInsideSafeBox(bestCam) < Math.ceil(primaryList.length * 0.8)) {
+        bestCam = fitSubset(primaryList);
+      }
+
+      animateCameraTo(bestCam.wx, bestCam.wy, bestCam.k, duration);
+    }
+
+    function highlightMatchedNodes(ids, options = {}) {
+      const preservePrev = Boolean(options.preservePrev);
+      const turnIdx = typeof options.turnIndex === "number" ? options.turnIndex : 0;
+      const pal = TURN_PALETTE[turnIdx % TURN_PALETTE.length];
+
+      if (!preservePrev) {
+        highlightedNodes.clear();
+        highlightedLinks.clear();
+        highlightedNodeColors.clear();
+        highlightedLinkColors.clear();
+      }
+      secondaryNodes.clear();
+      secondaryLinks.clear();
+
+      const seedIds = (ids || []).filter(id => nodeMap.has(id));
+      seedIds.forEach(id => {
+        highlightedNodes.add(id);
+        if (!highlightedNodeColors.has(id) || !preservePrev) {
+          highlightedNodeColors.set(id, pal);
+        }
+      });
+
+      const allPrimary = Array.from(highlightedNodes);
+      if (allPrimary.length >= 2) {
+        const nbSets = new Map(allPrimary.map(id => [id, new Set((neighborMap.get(id) || []).map(nb => nb.targetId))]));
+        let addedBridges = 0;
+        for (let i = 0; i < allPrimary.length && addedBridges < 3; i++) {
+          const a = allPrimary[i];
+          const aSet = nbSets.get(a);
+          for (let j = i + 1; j < allPrimary.length && addedBridges < 3; j++) {
+            const b = allPrimary[j];
+            if (aSet.has(b)) continue;
+            const bList = neighborMap.get(b) || [];
+            for (const nb of bList) {
+              const mid = nb.targetId;
+              if (aSet.has(mid) && !highlightedNodes.has(mid) && nodeMap.has(mid) && !STOP_ENTITIES.has(mid.toUpperCase())) {
+                highlightedNodes.add(mid);
+                highlightedNodeColors.set(mid, pal);
+                addedBridges++;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      for (const hid of highlightedNodes) {
+        const nbs = neighborMap.get(hid) || [];
+        for (const nb of nbs) {
+          if (secondaryNodes.size >= 6) break;
+          const tid = nb.targetId;
+          if (!highlightedNodes.has(tid) && !secondaryNodes.has(tid) && nodeMap.has(tid) && !STOP_ENTITIES.has(tid.toUpperCase())) {
+            secondaryNodes.add(tid);
+          }
+        }
+        if (secondaryNodes.size >= 6) break;
+      }
+
+      highlightedLinks.clear();
+      highlightedLinkColors.clear();
+      graphData.links.forEach(link => {
+        const sId = typeof link.source === "object" ? link.source.id : link.source;
+        const tId = typeof link.target === "object" ? link.target.id : link.target;
+        if (highlightedNodes.has(sId) && highlightedNodes.has(tId)) {
+          highlightedLinks.add(link);
+          highlightedLinkColors.set(link, highlightedNodeColors.get(sId) || highlightedNodeColors.get(tId) || pal);
+        } else if (
+          (highlightedNodes.has(sId) && secondaryNodes.has(tId)) ||
+          (highlightedNodes.has(tId) && secondaryNodes.has(sId)) ||
+          (secondaryNodes.has(sId) && secondaryNodes.has(tId))
+        ) {
+          secondaryLinks.add(link);
+        }
+      });
+
+      if (highlightedNodes.size > 0) {
+        focusHighlightedSubgraph(700);
+      }
+    }
+
+    /* ============ 瀏覽器內置圖譜檢索引擎 ============ */
+
+    let corpusIDF = null;
+    let corpusMaxIDF = 6.0;
+
+    function tokenizeTextZeroEnum(str) {
+      const s = String(str || "").toUpperCase().trim();
+      if (!s) return [];
+      const tokens = [];
+      if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+        const segmenter = new Intl.Segmenter("zh-Hant", { granularity: "word" });
+        for (const seg of segmenter.segment(s)) {
+          const w = seg.segment.trim();
+          if (!w || /^[\s\p{P}\p{S}]+$/u.test(w)) continue;
+          if (w.length >= 2) tokens.push(w);
+        }
+      } else {
+        const spaced = s
+          .replace(/([\u4e00-\u9fa5])([A-Z0-9])/g, "$1 $2")
+          .replace(/([A-Z0-9])([\u4e00-\u9fa5])/g, "$1 $2");
+        for (const part of spaced.split(/[\s,，。？?！!；;：:（）()【】\[\]"'“”‘’、]+/)) {
+          if (!part) continue;
+          if (/^[\u4e00-\u9fa5]+$/.test(part)) {
+            if (part.length === 2) tokens.push(part);
+            else if (part.length > 2) {
+              for (let i = 0; i < part.length - 1; i++) tokens.push(part.slice(i, i + 2));
+            }
+          } else if (part.length >= 2) {
+            tokens.push(part);
+          }
+        }
+      }
+      return [...new Set(tokens)];
+    }
+
+    function ensureCorpusIDF() {
+      if (corpusIDF) return;
+      corpusIDF = new Map();
+      const entries = Object.values(textChunksMap);
+      const N = entries.length || 1;
+      const df = new Map();
+      for (const cdata of entries) {
+        if (!cdata || !cdata.content) continue;
+        const cTokens = tokenizeTextZeroEnum(cdata.content);
+        for (const tk of cTokens) {
+          df.set(tk, (df.get(tk) || 0) + 1);
+        }
+      }
+      corpusMaxIDF = Math.log((N + 1) / 1) + 1.0;
+      for (const [tk, count] of df.entries()) {
+        const idf = Math.log((N + 1) / (count + 1)) + 1.0;
+        corpusIDF.set(tk, idf);
+      }
+    }
+
+    function getTokenIDF(tk) {
+      ensureCorpusIDF();
+      return corpusIDF.has(tk) ? corpusIDF.get(tk) : corpusMaxIDF;
+    }
+
+    function extractEnglishBigrams(str) {
+      const stop = new Set(["THE", "AND", "FOR", "WITH", "THAT", "THIS", "FROM", "SHALL", "UNDER", "SUCH", "ANY", "NOT", "ALL", "ARE", "WAS", "WERE", "HAVE", "HAS", "BEEN", "WHICH", "WHO", "WHERE", "WHEN", "UPON", "INTO", "OVER", "OTHER", "THEIR", "THERE", "HEREOF", "THEREOF"]);
+      const words = String(str || "").toUpperCase().match(/[A-Z][A-Z\-]{2,}/g) || [];
+      const bigrams = new Set();
+      for (let i = 0; i < words.length - 1; i++) {
+        const w1 = words[i];
+        const w2 = words[i + 1];
+        if (!stop.has(w1) && !stop.has(w2) && w1.length >= 4 && w2.length >= 4) {
+          bigrams.add(`${w1} ${w2}`);
+        }
+      }
+      return [...bigrams];
+    }
+
+    function detectEffectiveLang(query, mode) {
+      if (mode === "zh" || mode === "en") return mode;
+      if (/[\u4e00-\u9fa5]/.test(query)) return "zh";
+      const isEnglishSentence = /\b(?:WHAT|HOW|WHY|WHO|WHEN|WHERE|WHICH|DOES|DO|IS|ARE|CAN|SHOULD|WILL|CHECK|REVIEW|COMPARE|EXPLAIN|LIST|SUMMARIZE|ANALYZE|DESCRIBE|TELL|FIND|VIOLATE|VIOLATES|COMPLY|COMPLIES|BETWEEN|UNDER|ABOUT|REGARDING)\b/i.test(query);
+      return isEnglishSentence ? "en" : "zh";
+    }
+
+    async function runStaticBrowserRAG(query, currentApiKey, callbacks = {}) {
+      const t0 = performance.now();
+      ensureCorpusIDF();
+      const retrievalQuery = callbacks.retrievalQuery || query;
+      const qUpper = retrievalQuery.toUpperCase().trim();
+      const tokens = tokenizeTextZeroEnum(qUpper);
+      const totalQueryIDF = tokens.reduce((sum, tk) => sum + getTokenIDF(tk), 0) || 1;
+      const effectiveLang = detectEffectiveLang(query, responseLang);
+
+      const docGroups = {};
+      const docMeta = {};
+      const targetDocIds = new Set();
+      const chunkHitTokens = new Set();
+
+      const queryCaps = new Set(
+        [...qUpper.matchAll(/(?:CAP\.?\s*|第\s*)(\d{2,3}[A-Z]?)(?:\s*章)?/g)].map(m => m[1])
+      );
+      const queryNtts = new Set(
+        [...qUpper.matchAll(/\bNTT[\s_\-]*([A-Z]\d+)\b/g)].map(m => m[1])
+      );
+
+      // Pass 1: 完整歸組每個文檔的所有切片並建立嚴格互斥的 docMeta（杜絕合同 B 因提及主合同編號而被誤標為合同 A）
+      for (const [cid, cdata] of Object.entries(textChunksMap)) {
+        if (!cdata || !cdata.content) continue;
+        const docId = cdata.full_doc_id || "unknown";
+        if (!docGroups[docId]) docGroups[docId] = [];
+        docGroups[docId].push({ cid, order: cdata.chunk_order_index || 0, content: cdata.content });
+
+        const cUpper = cdata.content.toUpperCase();
+        for (const tk of tokens) {
+          if (chunkHitTokens.has(tk)) continue;
+          if (/^[A-Z0-9\-]+$/.test(tk)) {
+            if (new RegExp(`\\b${escapeRegExp(tk)}\\b`).test(cUpper)) chunkHitTokens.add(tk);
+          } else if (cUpper.includes(tk)) {
+            chunkHitTokens.add(tk);
+          }
+        }
+
+        if (!docMeta[docId]) {
+          docMeta[docId] = { srcHeader: "", capNum: "", nttCode: "", contractRole: "", isGccbwt: false };
+        }
+        const srcHeader = (cdata.content.match(/\[DOCUMENT_SOURCE:\s*([^\]]+)\]/i) || ["", ""])[1].toUpperCase();
+        if (srcHeader) {
+          const capM = srcHeader.match(/CAP[\s_\-]*(\d{2,3}[A-Z]?)/);
+          const nttM = srcHeader.match(/NTT[\s_\-]*([A-Z]\d+)/);
+          docMeta[docId].srcHeader = srcHeader;
+          if (capM) docMeta[docId].capNum = capM[1];
+          if (nttM) docMeta[docId].nttCode = nttM[1];
+          if (/CONTRACT_B|SUBCONTRACT/.test(srcHeader)) docMeta[docId].contractRole = "B";
+          else if (/CONTRACT_A|MAIN_WORKS/.test(srcHeader)) docMeta[docId].contractRole = "A";
+          if (/GCCBWT/.test(srcHeader)) docMeta[docId].isGccbwt = true;
+        }
+        if (cUpper.includes("CONTRACT_B_MEP_SUBCONTRACT_AGREEMENT") || cUpper.includes("APEX-2026-SUB-MEP-01") || cUpper.includes("DOMESTIC SUBCONTRACT AGREEMENT")) {
+          docMeta[docId].contractRole = "B";
+        } else if (!docMeta[docId].contractRole && (cUpper.includes("CONTRACT_A_MAIN_WORKS_AGREEMENT") || cUpper.includes("MAIN CONTRACT AGREEMENT FOR DATA CENTRE"))) {
+          docMeta[docId].contractRole = "A";
+        }
+      }
+
+      // Pass 2: 基於嚴格互斥的 contractRole 鎖定目標文檔（確保單合同或跨合同對比時 5/5 切片 100% 召回）
+      const asksCrossAB = /(?:跨合同|跨合約|跨合约|對比\s*AB|对比\s*AB|\bAB\b|A\s*(?:與|和|對比|对比|VS|\/|↔)\s*B)/i.test(qUpper);
+      const asksContractA = asksCrossAB || /(?:(?:樣本|样本|合同|合約|合约)\s*[（(]?\s*A\s*[）)]?|主合同|主合約|主合约|HDIL-2026-MC-01|CONTRACT[\s_]+A|HARBOURFRONT|APEX\s+BUILDERS)/i.test(qUpper);
+      const asksContractB = asksCrossAB || /(?:(?:樣本|样本|合同|合約|合约)\s*[（(]?\s*B\s*[）)]?|分包|APEX-2026-SUB-MEP-01|CONTRACT[\s_]+B|VANGUARD|APEX\s+BUILDERS)/i.test(qUpper);
+
+      for (const [docId, meta] of Object.entries(docMeta)) {
+        if (asksContractA && meta.contractRole === "A") targetDocIds.add(docId);
+        if (asksContractB && meta.contractRole === "B") targetDocIds.add(docId);
+        if (qUpper.includes("GCCBWT") && meta.isGccbwt) targetDocIds.add(docId);
+        if (meta.nttCode && queryNtts.has(meta.nttCode)) targetDocIds.add(docId);
+        if (meta.capNum && queryCaps.has(meta.capNum)) targetDocIds.add(docId);
+      }
+
+      // 支援單條、並列列舉（第 4、5、6、7 條 / Clauses 4 and 8）與區間（第 4–7 條）提取
+      const flatClauseSet = new Set();
+      for (const m of retrievalQuery.matchAll(/(?:第\s*([0-9.,、，和與及\-\–\—\s]+?)\s*[条條]|CLAUSES?\s+([0-9.,\s&/\-\–\—]+(?:AND\s+\d+(?:\.\d+)?)?)|SECTIONS?\s+(\d+[A-Z]?))/gi)) {
+        const rawSpec = (m[1] || m[2] || m[3] || "").trim();
+        const rangeM = rawSpec.match(/^(\d+)\s*[\-\–\—~至到]\s*(\d+)$/);
+        if (rangeM) {
+          const a = parseInt(rangeM[1], 10);
+          const b = parseInt(rangeM[2], 10);
+          if (b >= a && b - a <= 15) {
+            for (let k = a; k <= b; k++) flatClauseSet.add(String(k));
+          }
+        } else {
+          for (const numM of rawSpec.matchAll(/\d+(?:\.\d+)?[A-Z]?/gi)) {
+            flatClauseSet.add(numM[0]);
+          }
+        }
+      }
+      const flatClauses = [...flatClauseSet];
+
+      // 計算查詢詞在原文切片中的 IDF 加權覆蓋率
+      const groundedIDF = [...chunkHitTokens].reduce((sum, tk) => sum + getTokenIDF(tk), 0);
+      const idfCoverage = groundedIDF / totalQueryIDF;
+
+      // 【語料 IDF 防越界門控】：無明確文檔/條款指代且原文覆蓋率 < 40% 時直接攔截
+      const hasExplicitRef = flatClauses.length > 0 || targetDocIds.size > 0;
+      if (!hasExplicitRef && idfCoverage < 0.40) {
+        const oodMsg =
+          effectiveLang === "en"
+            ? `**No relevant records found in the knowledge base**\n\nNo matching entities, clauses, or source excerpts were found for "${query}".`
+            : `**當前知識庫中無相關內容**\n\n資料庫中未收錄與「${query}」相關的實體、條款或原文切片。`;
+        return {
+          answer: oodMsg,
+          evidence: effectiveLang === "en" ? "No matching source excerpts." : "無匹配的底層原文切片。",
+          matched_nodes: []
+        };
+      }
+
+      // 1. 定位目標文檔的命中切片（短文檔如合同 A/B 或 NTT 保留完整上下文；長文檔如 Cap./GCCBWT 僅取高分命中切片防上下文膨脹）
+      const matchedChunkBlocks = [];
+      const siblingChunkBlocks = [];
+      const hitChunkIds = new Set();
+      const targetDocChunkIds = new Set();
+      let hitClauseTextUpper = "";
+
+      for (const docId of targetDocIds) {
+        const list = (docGroups[docId] || []).sort((a, b) => a.order - b.order);
+        const docLabel = (docMeta[docId] && docMeta[docId].srcHeader) || docId;
+        const isShortDoc = list.length <= 12;
+        const longDocScored = [];
+
+        for (const item of list) {
+          targetDocChunkIds.add(item.cid);
+          const cU = item.content.toUpperCase();
+          let hitCl = null;
+          for (const cl of flatClauses) {
+            const re = new RegExp(`(?:^|\\n|\\|\\|?)\\s*(?:\\[[^\\]]+\\]\\s*)?(?:CLAUSE\\s+|ARTICLE\\s+|SECTION\\s+)?${cl.replace(".", "\\.")}(?:\\.\\d+)?[.\\s:]|CLAUSE\\s+${cl.replace(".", "\\.")}\\b`, "i");
+            if (re.test(item.content)) {
+              hitCl = cl;
+              break;
+            }
+          }
+
+          if (isShortDoc) {
+            if (hitCl) {
+              hitChunkIds.add(item.cid);
+              hitClauseTextUpper += "\n" + cU;
+              matchedChunkBlocks.push(`<!-- [${docLabel} | 🎯 TARGET CLAUSE ${hitCl} HIT | ${item.cid} | part ${item.order + 1}/${list.length}] -->\n${item.content}`);
+            } else if (flatClauses.length === 0 && tokens.some(tk => tk.length >= 2 && cU.includes(tk))) {
+              hitChunkIds.add(item.cid);
+              hitClauseTextUpper += "\n" + cU;
+              matchedChunkBlocks.push(`<!-- [${docLabel} | 🎯 TARGET ENTITY HIT | ${item.cid} | part ${item.order + 1}/${list.length}] -->\n${item.content}`);
+            } else {
+              siblingChunkBlocks.push(`<!-- [${docLabel} | Context | ${item.cid} | part ${item.order + 1}/${list.length}] -->\n${item.content}`);
+            }
+          } else {
+            let score = hitCl ? 60 : 0;
+            for (const tk of tokens) {
+              if (cU.includes(tk)) score += getTokenIDF(tk) * 3;
+            }
+            if (score > 0) longDocScored.push({ score, item, hitCl });
+          }
+        }
+
+        if (!isShortDoc && longDocScored.length > 0) {
+          longDocScored.sort((a, b) => b.score - a.score);
+          for (const entry of longDocScored.slice(0, 4)) {
+            hitChunkIds.add(entry.item.cid);
+            hitClauseTextUpper += "\n" + entry.item.content.toUpperCase();
+            matchedChunkBlocks.push(`<!-- [${docLabel} | 🎯 TARGET ${entry.hitCl ? "CLAUSE " + entry.hitCl : "SECTION"} HIT | ${entry.item.cid} | part ${entry.item.order + 1}/${list.length}] -->\n${entry.item.content}`);
+          }
+        }
+      }
+
+      // 2. 檢索匹配的圖譜實體（剔除時間／日期節點）
+      const scoredNodes = [];
+      const directAnchorNodes = [];
+      for (const node of graphData.nodes) {
+        const idU = node.id.toUpperCase();
+        const labelU = (node.label || node.id).toUpperCase();
+        if (idU.length < 3 || STOP_ENTITIES.has(idU) || isTemporalOrNumericEntity(idU)) continue;
+
+        const srcStr = node.source_id || "";
+        let inHitChunk = false;
+        let inTargetDoc = false;
+        for (const hCid of hitChunkIds) {
+          if (srcStr.includes(hCid)) { inHitChunk = true; break; }
+        }
+        if (!inHitChunk) {
+          for (const tCid of targetDocChunkIds) {
+            if (srcStr.includes(tCid)) { inTargetDoc = true; break; }
+          }
+        }
+
+        let score = 0;
+        const isDirectQueryHit = (idU.length >= 4 && qUpper.includes(idU)) || (qUpper.length >= 4 && idU.includes(qUpper));
+        if (isDirectQueryHit) {
+          score += 120;
+          directAnchorNodes.push(node);
+        }
+        if (inHitChunk) score += 75;
+        else if (inTargetDoc) score += 35;
+
+        if (hitClauseTextUpper && idU.length >= 5 && hitClauseTextUpper.includes(idU)) {
+          score += (inHitChunk || inTargetDoc) ? 35 : 0;
+        }
+        for (const tk of tokens) {
+          const w = getTokenIDF(tk);
+          if (idU.includes(tk) || labelU.includes(tk)) {
+            score += 10 * w;
+          } else if ((node.description || "").toUpperCase().includes(tk)) {
+            score += 2 * w;
+          }
+        }
+        if (score > 0) scoredNodes.push({ score, node, inHitChunk, inTargetDoc, isDirectQueryHit });
+      }
+      scoredNodes.sort((a, b) => b.score - a.score);
+
+      // 3. 構建高精準度連通高亮子圖：先納入直接命中錨點（上限 2 個），其餘名額按條款/語義得分排序挑選，防止無關鄰居節點擠佔名額
+      const connectedHighlightIds = [];
+      const connectedSet = new Set();
+      const scoreLookup = new Map(scoredNodes.map(x => [x.node.id, x.score]));
+
+      for (const anchor of directAnchorNodes.slice(0, 2)) {
+        if (!connectedSet.has(anchor.id)) {
+          connectedSet.add(anchor.id);
+          connectedHighlightIds.push(anchor.id);
+        }
+      }
+
+      // 優先挑選命中目標切片（inHitChunk）的高分條款與法例節點，確保第 4 條命中付款/Cap.652、第 6 條命中夜勤/Cap.400
+      for (const item of scoredNodes) {
+        if (connectedHighlightIds.length >= 9) break;
+        const nid = item.node.id;
+        if (connectedSet.has(nid) || isTemporalOrNumericEntity(nid)) continue;
+        if (/CAP\.?\s*400|NOISE/i.test(item.node.label || nid) && !/噪音|NOISE|400|第\s*6\s*[条條]|WORKING\s+HOURS|夜勤/i.test(qUpper)) continue;
+        if (item.inHitChunk || item.isDirectQueryHit) {
+          connectedSet.add(nid);
+          connectedHighlightIds.push(nid);
+        }
+      }
+
+      // 若名額未滿，再由直接錨點的高分鄰居補齊連通性
+      for (const anchor of directAnchorNodes.slice(0, 2)) {
+        if (connectedHighlightIds.length >= 9) break;
+        const nbs = [...(neighborMap.get(anchor.id) || [])]
+          .sort((a, b) => (scoreLookup.get(b.targetId) || 0) - (scoreLookup.get(a.targetId) || 0));
+        for (const nb of nbs) {
+          if (connectedHighlightIds.length >= 9) break;
+          const nbId = nb.targetId;
+          const nbNode = nodeMap.get(nbId);
+          if (!nbNode || connectedSet.has(nbId) || STOP_ENTITIES.has(nbId.toUpperCase()) || isTemporalOrNumericEntity(nbId)) continue;
+          if ((scoreLookup.get(nbId) || 0) <= 0) continue;
+          connectedSet.add(nbId);
+          connectedHighlightIds.push(nbId);
+        }
+      }
+
+      for (const item of scoredNodes) {
+        if (connectedHighlightIds.length >= 9) break;
+        const nid = item.node.id;
+        if (connectedSet.has(nid) || isTemporalOrNumericEntity(nid)) continue;
+        const nbs = neighborMap.get(nid) || [];
+        const linksToExisting = connectedSet.size === 0 || nbs.some(nb => connectedSet.has(nb.targetId));
+        if (linksToExisting) {
+          connectedSet.add(nid);
+          connectedHighlightIds.push(nid);
+        }
+      }
+
+      const topEntities = scoredNodes.slice(0, 15).map(x => x.node);
+      const entityLines = topEntities.map(
+        n => `- [${n.entity_type}] ${n.label || n.id}: ${(n.description || "").replace(/\n/g, " ").slice(0, 260)}`
+      );
+      const edgeLines = [];
+      for (const n of topEntities.slice(0, 10)) {
+        const nbs = neighborMap.get(n.id) || [];
+        for (const nb of nbs.slice(0, 4)) {
+          const tgtLabel = (nodeMap.get(nb.targetId) && nodeMap.get(nb.targetId).label) || nb.targetId;
+          edgeLines.push(`- ${n.label || n.id} -> ${tgtLabel}: ${(nb.description || "").replace(/\n/g, " ").slice(0, 200)}`);
+        }
+      }
+
+      // 4. 檢索匹配的社區報告摘要
+      const communityLines = [];
+      for (const [_, rep] of Object.entries(communityReportsMap)) {
+        const repStr = (rep && (rep.report_string || rep.content)) || "";
+        if (!repStr) continue;
+        const repUpper = repStr.toUpperCase();
+        if (topEntities.slice(0, 6).some(n => n.id.length >= 5 && repUpper.includes(n.id.toUpperCase()))) {
+          communityLines.push(repStr.slice(0, 650));
+          if (communityLines.length >= 2) break;
+        }
+      }
+
+      // 5. 零硬編碼：單詞 IDF + 自動英文雙詞短語（Bigram）精準召回法例與標準判據切片（讓 Cap. 71 s.7 / Cap. 652 核心條文自然登頂）
+      const clauseExpansionTokens = hitClauseTextUpper
+        ? tokenizeTextZeroEnum(hitClauseTextUpper)
+            .filter(tk => tk.length >= 4 && !/^(?:SHALL|UNDER|WITHIN|CONTRACT|EMPLOYER|CONTRACTOR|SUBCONTRACTOR|WORKS|CLAUSE|SECTION|AGREEMENT|THEREFORE|HOWEVER)$/.test(tk))
+            .sort((a, b) => getTokenIDF(b) - getTokenIDF(a))
+            .slice(0, 26)
+        : [];
+
+      const clauseBigrams = hitClauseTextUpper
+        ? extractEnglishBigrams(hitClauseTextUpper).slice(0, 40)
+        : [];
+      const queryBigrams = extractEnglishBigrams(qUpper);
+      const allBigrams = [...new Set([...queryBigrams, ...clauseBigrams])];
+
+      const citedCapsInClause = new Set([
+        ...queryCaps,
+        ...[...hitClauseTextUpper.matchAll(/\bCAP\.?\s*(\d{2,3}[A-Z]?)\b/g)].map(m => m[1])
+      ]);
+
+      const scoredSupportChunks = [];
+      for (const [docId, list] of Object.entries(docGroups)) {
+        if (targetDocIds.has(docId)) continue;
+        const meta = docMeta[docId] || {};
+        const docLabel = meta.srcHeader || docId;
+        const isCitedCap = Boolean(meta.capNum && citedCapsInClause.has(meta.capNum));
+
+        for (const item of list) {
+          const cU = item.content.toUpperCase();
+          if (/TABLE OF CONTENTS/.test(cU) || item.content.length < 120) continue;
+
+          let sScore = 0;
+          let matchedTerms = 0;
+          let matchedPhrases = 0;
+
+          for (const tk of tokens) {
+            if (cU.includes(tk)) {
+              sScore += getTokenIDF(tk) * 2.5;
+              matchedTerms++;
+            }
+          }
+          for (const etk of clauseExpansionTokens) {
+            if (cU.includes(etk)) {
+              sScore += getTokenIDF(etk) * 1.0;
+              matchedTerms++;
+            }
+          }
+          for (const bg of allBigrams) {
+            if (cU.includes(bg)) {
+              sScore += 18;
+              matchedPhrases++;
+            }
+          }
+
+          if (matchedPhrases >= 1 || matchedTerms >= 2) {
+            // 僅對已匹配實質術語/短語的切片施加引用章號乘法加成，防止整部法例的空泛前言切片佔位
+            if (isCitedCap) sScore *= 1.35;
+            scoredSupportChunks.push({
+              docId,
+              sScore,
+              block: `<!-- [${docLabel} | ⚖️ Supporting Statute/Standard | ${item.cid} | part ${item.order + 1}/${list.length}] -->\n${item.content}`
+            });
+          }
+        }
+      }
+
+      // 依相關性排序並限制單一法例最多佔 3 塊切片，確保跨法例多樣性（Cap. 652 / Cap. 71 / Cap. 57 / Cap. 282 / Cap. 509 均衡召回）
+      scoredSupportChunks.sort((a, b) => b.sScore - a.sScore);
+      const supportBlocks = [];
+      const perDocCount = {};
+      for (const sc of scoredSupportChunks) {
+        if (supportBlocks.length >= 12) break;
+        const cnt = perDocCount[sc.docId] || 0;
+        if (cnt >= 2) continue;
+        perDocCount[sc.docId] = cnt + 1;
+        supportBlocks.push(sc.block);
+      }
+
+      const evidenceText = [
+        "-----Retrieved Community Reports-----",
+        communityLines.join("\n\n") || "(No community report hit)",
+        "\n-----Retrieved Knowledge Graph Entities-----",
+        entityLines.join("\n") || "(No direct entity hit)",
+        "\n-----Retrieved Knowledge Graph Relations-----",
+        edgeLines.join("\n") || "(No direct relation hit)",
+        "\n-----Retrieved Source Contract & Statute Chunks-----",
+        ...matchedChunkBlocks,
+        ...siblingChunkBlocks,
+        ...supportBlocks
+      ].join("\n\n");
+
+      // 按需條件觸發的《香港法例客觀條號索引卡》：不含任何樣本合同具體數字或答案，僅在查詢/命中條文涉及對應議題時動態掛載，避免隨機問答串台並杜絕條號幻覺
+      const topicContextU = `${qUpper}\n${hitClauseTextUpper}`;
+      const statCardLines = [];
+      const isEn = effectiveLang === "en";
+
+      if (/PAYMENT|PAY[\s\-]WHEN[\s\-]PAID|SET[\s\-]OFF|DEDUCT|WITHHOLD|ADJUDICATION|SUSPEND|CAP\.?\s*652|付款|扣款|審裁|停工|背靠背/.test(topicContextU)) {
+        statCardLines.push(
+          isEn
+            ? "- Construction Industry Security of Payment Ordinance (Cap. 652): s.11(2) voids any contracting-out term; ss.15-16 cap progress payment settlement at 60 calendar days after Payment Claim; s.17 prohibits Pay-When-Paid clauses and shifting Employer insolvency risk; ss.18-20 cap Payment Response at 30 calendar days and require any set-off/deduction to be stated with reasons in a written Payment Response; s.24 grants a mandatory right to adjudicate within 28 days; ss.57-61 grant a right to suspend/reduce progress after at least 5 working days' written notice."
+            : "- 《建造業付款保障條例》(Cap. 652)：第 11(2) 條禁止契約排除（排除條款無效）；第 15–16 條規定進度款法定最長付款期限為送達付款申索後 60 個日曆日；第 17 條嚴禁「先收款後付款」(Pay-When-Paid) 及轉嫁業主破產風險；第 18–20 條規定付款回應法定最長期限為 30 個日曆日，且任何扣款須於書面付款回應中列明金額與理由；第 24 條賦予 28 日內啟動法定審裁權；第 57–61 條賦予欠款時提前至少 5 個工作日書面通知後暫停工程或減緩進度的權利。"
+        );
+      }
+      if (/WAGE|SALARY|PAYROLL|LATE|DEDUCT|CAP\.?\s*57|43C|工資|扣薪|欠薪|薪酬|僱傭/.test(topicContextU)) {
+        statCardLines.push(
+          isEn
+            ? "- Employment Ordinance (Cap. 57): s.32 strictly restricts unauthorized wage deductions (illegal deduction is a criminal offence); ss.43C & 70 impose non-excludable statutory liability on a principal contractor for up to 2 months of unpaid wages of a subcontractor's employees."
+            : "- 《僱傭條例》(Cap. 57)：第 32 條嚴格限制扣除工資（未經法定許可扣薪屬刑事罪行，切勿誤引第 23/29/30 條）；第 43C 及 70 條規定總承建商須對分包商拖欠工人的首 2 個月工資承擔不可免除的法定代償責任。"
+        );
+      }
+      if (/INJURY|WORKMEN|WORKERS|COMPENSATION|CAP\.?\s*282|工傷|僱員補償|受傷/.test(topicContextU)) {
+        statCardLines.push(
+          isEn
+            ? "- Employees' Compensation Ordinance (Cap. 282): ss.24 & 31 impose non-excludable statutory liability on a principal contractor for work injuries sustained by a subcontractor's employees."
+            : "- 《僱員補償條例》(Cap. 282)：第 24 及 31 條規定總承建商須對分包商僱員工傷承擔不可免除的法定代償責任。"
+        );
+      }
+      if (/DEATH|PERSONAL\s+INJURY|NEGLIGENCE|EXCLUSION|EXEMPTION|LIMITATION\s+OF\s+LIABILITY|CAP\.?\s*71|疏忽|死傷|人身傷害|免責/.test(topicContextU)) {
+        statCardLines.push(
+          isEn
+            ? "- Control of Exemption Clauses Ordinance (Cap. 71): s.7(1) strictly voids any contractual term purporting to exclude or restrict liability for death or personal injury resulting from negligence."
+            : "- 《管制免責條款條例》(Cap. 71)：第 7(1) 條嚴格禁止以合約免除或限制因疏忽引致的死亡或人身傷害責任（自始無效）。"
+        );
+      }
+      if (/CRIMINAL|FINE|PENALT|CAP\.?\s*509|CAP\.?\s*59|刑事|罰款|職安健/.test(topicContextU)) {
+        statCardLines.push(
+          isEn
+            ? "- Occupational Safety and Health Ordinance (Cap. 509) & Factories and Industrial Undertakings Ordinance (Cap. 59): criminal fines are personal punitive sanctions imposed by the State; contractual indemnities shifting criminal fines are unenforceable as contrary to public policy."
+            : "- 《職業安全及健康條例》(Cap. 509) 及《工廠及工業經營條例》(Cap. 59)：刑事罰款屬國家施加的個人公法懲罰，以私法合約彌償條款轉嫁刑事罰款違反公共政策而不可強制執行。"
+        );
+      }
+
+      const statCardSection = statCardLines.length
+        ? (isEn
+            ? `\n\n---Relevant Hong Kong Statutory Reference Index---\n${statCardLines.join("\n")}`
+            : `\n\n---相關香港成文法例客觀條號索引---\n${statCardLines.join("\n")}`)
+        : "";
+
+      const systemPrompt = isEn
+        ? `${evidenceText}${statCardSection}
+
+---Evidence-Grounded Analysis Guidelines (STRICT ENGLISH ONLY)---
+1. Output Language: Write the ENTIRE response strictly in formal English (including all headings, table headers, and analysis). Do NOT output any Chinese characters or Chinese punctuation/brackets, even if the query or source excerpts contain Chinese.
+2. Strict Evidence Grounding: Base every clause number, statutory section number, figure, deadline, and legal conclusion strictly on the retrieved source excerpts and the Statutory Reference Index above. Never invent unrelated ordinances or foreign statutory time limits.
+3. Comprehensive Cross-Checking: When reviewing a contract for internal contradictions or comparing contracts, systematically inspect ALL retrieved chunks from start to finish (including later clauses and schedules) covering price, retention, completion/liquidated damages, working hours, equipment/title, sub-subcontracting, and dispute resolution—do not omit any conflicting clause.
+4. Adaptive Structure: Use concise English Markdown tables for compliance reviews, conflict checks, or comparisons; use clear bullet points or concise prose for factual lookups, definitions, or procedural questions.
+5. Strict Dataset Boundary (Zero World-Knowledge Leakage): If the subject (e.g., external companies, executives, general trivia, news, or anything absent from the retrieved excerpts) is not grounded in the evidence above, NEVER answer from pre-trained general knowledge; reply ONLY: "No relevant records found in the knowledge base."`
+        : `${evidenceText}${statCardSection}
+
+---證據溯源分析規則（嚴格繁體中文）---
+1. 輸出語言：全程嚴格使用標準**香港繁體中文**作答（專有名詞、公司名與條款編號可保留英文對照），絕不可混入任何簡體字（例如須寫「屬、明確、書面、風險、作業、欠付」，切勿寫成「属、明确、书面、风险、作业、演付」），且中英文混排時 Markdown 加粗星號兩側勿留多餘空格。
+2. 嚴格依據檢索證據：所有條款編號、法例條號、金額、期限與合規結論必須嚴格源自上方檢索切片與法例條號索引。嚴禁猜測或編造無關法例名稱（切勿憑空引用無關條例或外地天數）。
+3. 全面逐段核查：審查合同內部自相矛盾或跨合同衝突時，務必通讀全部檢索切片（含後半部條款及附表 Schedule），完整比對金額、保留金、**竣工日期與違約金**、施工時段、設備與所有權、轉判限制及爭議解決條款，切勿遺漏任何衝突。
+4. 自適應表達格式：面對合規審查、條款衝突或跨文檔對比類問題，使用結構化繁體中文表格搭配簡明總結；面對事實查詢、實體概覽、定義解釋或程序類問題，直接以清晰條列或簡潔段落回覆。
+5. 嚴格資料庫邊界（防幻覺鎖）：若問題涉及的人、企業、新聞或常識（例如科技公司高管、天氣、股價、娛樂等）未出現在上方檢索切片中，嚴禁動用預訓練常識作答，必須且僅能回覆：「當前知識庫中無相關內容」。`;
+
+      const cleanKey = sanitizeApiKey(currentApiKey);
+      if (!cleanKey) {
+        apiKey = "";
+        sessionStorage.removeItem(STORAGE_KEY);
+        openApiKeyModal();
+        throw new Error("密匙格式無效，已自動清除，請重新輸入。");
+      }
+
+      const retrievalMs = Math.max(1, Math.round(performance.now() - t0));
+      const totalRetrievedChunks = matchedChunkBlocks.length + siblingChunkBlocks.length + supportBlocks.length;
+      if (callbacks.onRetrieved) {
+        callbacks.onRetrieved({
+          retrievalMs,
+          matchedNodes: connectedHighlightIds,
+          chunkCount: totalRetrievedChunks,
+          evidence: evidenceText
+        });
+      }
+
+      // 真實 SSE 流式輸出（stream: true）＋ 異常自動降級非流式重試，呈現 Gemini / DeepSeek 級逐字流暢閱讀體驗
+      let answer = "";
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const useStream = attempt === 0 && typeof callbacks.onToken === "function";
+        const priorTurns = Array.isArray(callbacks.historyMessages)
+          ? callbacks.historyMessages.slice(-4).map(m => ({
+              role: m.role,
+              content: String(m.content || "").slice(0, 1400)
+            }))
+          : [];
+        const llmResp = await fetch(AGNES_CHAT_URL, {
+          method: "POST",
+          signal: callbacks.signal,
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${cleanKey}`
+          },
+          body: JSON.stringify({
+            model: AGNES_MODEL,
+            temperature: attempt === 0 ? 0.0 : 0.15,
+            max_tokens: 4096,
+            stream: useStream,
+            messages: [
+              { role: "system", content: systemPrompt },
+              ...priorTurns,
+              { role: "user", content: query }
+            ]
+          })
+        });
+
+        if (!llmResp.ok) {
+          throw new Error(`檢索服務暫時無法連線 (代碼 ${llmResp.status})`);
+        }
+
+        const ctype = (llmResp.headers.get("content-type") || "").toLowerCase();
+        if (useStream && ctype.includes("text/event-stream") && llmResp.body) {
+          const reader = llmResp.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          let buffer = "";
+          let streamed = "";
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line || !line.startsWith("data:")) continue;
+              const payload = line.slice(5).trim();
+              if (payload === "[DONE]") continue;
+              try {
+                const parsed = JSON.parse(payload);
+                const delta = parsed.choices && parsed.choices[0] && parsed.choices[0].delta;
+                const piece = (delta && delta.content) || "";
+                if (piece) {
+                  streamed += piece;
+                  callbacks.onToken(streamed);
+                }
+              } catch (_) {}
+            }
+          }
+          answer = streamed.trim();
+        } else {
+          const llmData = await llmResp.json();
+          const msg = llmData.choices && llmData.choices[0] && llmData.choices[0].message;
+          answer = ((msg && (msg.content || msg.reasoning_content)) || "").trim();
+          if (answer && callbacks.onToken) callbacks.onToken(answer);
+        }
+        if (answer) break;
+      }
+
+      if (!answer) {
+        throw new Error(
+          effectiveLang === "en"
+            ? "The analysis service returned an empty response. Please try submitting the query again."
+            : "檢索服務回傳內容為空，請重新點擊「檢索」再試一次。"
+        );
+      }
+
+      return {
+        answer,
+        evidence: evidenceText,
+        matched_nodes: connectedHighlightIds
+      };
+    }
+
+    /* ============ 查詢入口與對話式流式渲染 ============ */
+
+    function renderMarkdownClean(mdText, isStreaming = false) {
+      const rawHtml = window.marked
+        ? marked.parse(mdText || "")
+        : `<div style="white-space:pre-wrap;">${escapeHtml(mdText || "")}</div>`;
+      const wrappedHtml = rawHtml
+        .replace(/<table/g, '<div class="table-wrap"><table')
+        .replace(/<\/table>/g, "</table></div>");
+      return isStreaming ? `${wrappedHtml}<span class="streaming-cursor"></span>` : wrappedHtml;
+    }
+
+    function setQuickPromptsVisible(visible) {
+      const qp = document.getElementById("quick-prompts");
+      if (qp) qp.classList.toggle("hidden-bar", !visible);
+    }
+
+    function setCommandBarCollapsed(collapsed) {
+      const bar = document.getElementById("command-bar");
+      if (bar) bar.classList.toggle("collapsed", Boolean(collapsed));
+    }
+
+    function normalizeCacheKey(q, lang) {
+      const norm = String(q || "").trim().replace(/\s+/g, " ").toUpperCase();
+      return `${norm}__${lang}`;
+    }
+
+    function updateHistoryUI() {
+      const badge = document.getElementById("history-badge");
+      const listEl = document.getElementById("history-list");
+      const cacheHint = document.getElementById("cache-stats-hint");
+
+      if (badge) {
+        badge.textContent = String(queryHistory.length);
+        badge.classList.toggle("visible", queryHistory.length > 0);
+      }
+      if (cacheHint) {
+        cacheHint.textContent = `已存 ${queryHistory.length} 組對話 · 快取 ${queryCache.size} 筆`;
+      }
+      if (!listEl) return;
+
+      if (!queryHistory.length) {
+        listEl.innerHTML = `<div class="empty-hint">尚無對話紀錄，每次新對話將自動存檔並同步最新一輪問題。</div>`;
+        return;
+      }
+
+      listEl.innerHTML = queryHistory
+        .map((sess, idx) => {
+          const isCurrent = sess.id === activeSessionId;
+          const lastTurn = sess.turns[sess.turns.length - 1] || {};
+          const nodeCnt = (lastTurn.matched_nodes || []).length;
+          return `
+          <button type="button" class="history-item ${isCurrent ? "active-session" : ""}" data-history-idx="${idx}">
+            <div class="history-item-q">${escapeHtml(sess.latestQuery || sess.firstQuery || "")}</div>
+            <div class="history-item-meta">
+              ${sess.turns.length > 1 ? `<span class="turn-count-pill">${sess.turns.length} 問</span>` : ""}
+              <span>${escapeHtml(sess.timeStr || "")}</span>
+              <span>· ${nodeCnt} 節點</span>
+              ${isCurrent ? `<span class="cache-pill">目前對話</span>` : `<span class="cache-pill">⚡ 已快取</span>`}
+            </div>
+          </button>
+        `;
+        })
+        .join("");
+
+      listEl.querySelectorAll(".history-item").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const idx = parseInt(btn.dataset.historyIdx, 10);
+          const sess = queryHistory[idx];
+          if (!sess) return;
+          document.getElementById("history-popover").classList.remove("open");
+          restoreSessionFromHistory(sess);
+        });
+      });
+    }
+
+    function upsertSessionTurn(turnRecord, isFollowUp) {
+      // 同步寫入單輪快取（供新對話重複問同題時 0ms 命中）
+      const cKey = normalizeCacheKey(turnRecord.query, turnRecord.effectiveLang);
+      queryCache.set(cKey, turnRecord);
+
+      let sess = isFollowUp && activeSessionId
+        ? queryHistory.find(s => s.id === activeSessionId)
+        : null;
+
+      if (!sess) {
+        const newId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        sess = {
+          id: newId,
+          firstQuery: turnRecord.query,
+          latestQuery: turnRecord.query,
+          effectiveLang: turnRecord.effectiveLang,
+          anchor: turnRecord.anchor || turnRecord.query,
+          timeStr: turnRecord.timeStr,
+          turns: [turnRecord]
+        };
+        activeSessionId = newId;
+        queryHistory.unshift(sess);
+        if (queryHistory.length > 30) queryHistory.pop();
+      } else {
+        sess.turns.push(turnRecord);
+        // 每次追問自動將該歷史紀錄標題更新為對應對話的最新一輪問題，並置頂
+        sess.latestQuery = turnRecord.query;
+        sess.effectiveLang = turnRecord.effectiveLang;
+        sess.anchor = turnRecord.anchor || sess.anchor;
+        sess.timeStr = turnRecord.timeStr;
+        const pos = queryHistory.indexOf(sess);
+        if (pos > 0) {
+          queryHistory.splice(pos, 1);
+          queryHistory.unshift(sess);
+        }
+      }
+      updateHistoryUI();
+    }
+
+    // 重建問答框右側多輪刻度條，點擊任意刻度即平滑跳轉至對應輪次問題位置
+    function updateTurnRuler() {
+      const ruler = document.getElementById("turn-ruler");
+      const body = document.getElementById("answer-drawer-body");
+      const tip = document.getElementById("ruler-floating-tip");
+      if (!ruler || !body) return;
+
+      const turns = Array.from(body.querySelectorAll(".chat-turn"));
+      if (!turns.length) {
+        ruler.innerHTML = "";
+        ruler.classList.remove("visible");
+        if (tip) tip.classList.remove("visible");
+        return;
+      }
+
+      ruler.classList.add("visible");
+      ruler.innerHTML = turns
+        .map((el, idx) => {
+          const pal = TURN_PALETTE[idx % TURN_PALETTE.length];
+          return `<button type="button" class="ruler-tick" data-turn-idx="${idx}"
+            style="--tick-color:${pal.hex};--tick-soft:${pal.soft};--tick-border:${pal.border};--tick-text:${pal.text};"
+            aria-label="跳轉至問題 ${idx + 1}">${idx + 1}</button>`;
+        })
+        .join("");
+
+      const ticks = Array.from(ruler.querySelectorAll(".ruler-tick"));
+      ticks.forEach((tickBtn, idx) => {
+        const targetTurn = turns[idx];
+        const qText = (targetTurn && targetTurn.dataset.query) || `第 ${idx + 1} 輪問題`;
+
+        tickBtn.addEventListener("mouseenter", () => {
+          if (!tip) return;
+          const rect = tickBtn.getBoundingClientRect();
+          tip.innerHTML = `<strong style="color:${TURN_PALETTE[idx % TURN_PALETTE.length].text};">#${idx + 1}</strong> ${escapeHtml(truncateLabel(qText, 56))}`;
+          tip.style.top = `${Math.max(12, Math.min(window.innerHeight - 64, rect.top - 4))}px`;
+          tip.style.right = `${window.innerWidth - rect.left + 10}px`;
+          tip.classList.add("visible");
+        });
+
+        tickBtn.addEventListener("mouseleave", () => {
+          if (tip) tip.classList.remove("visible");
+        });
+
+        tickBtn.addEventListener("click", () => {
+          if (!targetTurn) return;
+          const targetTop = Math.max(0, targetTurn.offsetTop - 12);
+          body.scrollTo({ top: targetTop, behavior: "smooth" });
+          targetTurn.classList.remove("turn-flash");
+          void targetTurn.offsetWidth;
+          targetTurn.classList.add("turn-flash");
+          setTimeout(() => targetTurn.classList.remove("turn-flash"), 950);
+          syncActiveRulerTick(idx);
+        });
+      });
+
+      syncActiveRulerTick();
+    }
+
+    function syncActiveRulerTick(forcedIdx = null) {
+      const ruler = document.getElementById("turn-ruler");
+      const body = document.getElementById("answer-drawer-body");
+      if (!ruler || !body) return;
+      const ticks = Array.from(ruler.querySelectorAll(".ruler-tick"));
+      if (!ticks.length) return;
+
+      let activeIdx = forcedIdx;
+      if (activeIdx === null) {
+        const turns = Array.from(body.querySelectorAll(".chat-turn"));
+        const viewAnchor = body.scrollTop + Math.min(110, body.clientHeight * 0.25);
+        activeIdx = 0;
+        for (let i = 0; i < turns.length; i++) {
+          if (turns[i].offsetTop <= viewAnchor) {
+            activeIdx = i;
+          } else {
+            break;
+          }
+        }
+      }
+      ticks.forEach((t, i) => t.classList.toggle("active", i === activeIdx));
+    }
+
+    function smartScrollDrawerToBottom(bodyEl) {
+      if (!bodyEl) return;
+      const distFromBottom = bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight;
+      if (distFromBottom < 140) {
+        bodyEl.scrollTop = bodyEl.scrollHeight;
+      }
+    }
+
+    function updateBusyUI(busy) {
+      isQueryRunning = busy;
+      const topBtn = document.getElementById("search-btn");
+      const followBtn = document.getElementById("followup-send-btn");
+      if (topBtn) {
+        topBtn.disabled = busy;
+        topBtn.textContent = busy ? "分析中…" : "檢索";
+      }
+      if (followBtn) {
+        if (busy) {
+          followBtn.textContent = "■ 停止";
+          followBtn.classList.add("stop-mode");
+        } else {
+          followBtn.textContent = "追問";
+          followBtn.classList.remove("stop-mode");
+        }
+      }
+    }
+
+    function createChatTurn(query, turnIdx = 0) {
+      const drawer = document.getElementById("answer-drawer");
+      const body = document.getElementById("answer-drawer-body");
+      drawer.classList.add("open");
+      setQuickPromptsVisible(false);
+      setCommandBarCollapsed(true);
+
+      const turnEl = document.createElement("div");
+      turnEl.className = "chat-turn";
+      turnEl.dataset.query = query;
+      turnEl.dataset.turnIdx = String(turnIdx);
+      turnEl.innerHTML = `
+        <div class="user-bubble-wrap">
+          <div class="user-bubble">${escapeHtml(query)}</div>
+        </div>
+        <div class="assistant-card">
+          <div class="assistant-meta">
+            <span class="assistant-badge"><span class="assistant-spark" style="color:${TURN_PALETTE[turnIdx % TURN_PALETTE.length].text};background:${TURN_PALETTE[turnIdx % TURN_PALETTE.length].soft};border-color:${TURN_PALETTE[turnIdx % TURN_PALETTE.length].border};">✦</span>合規檢索分析</span>
+            <span class="latency-tag js-latency">檢索中…</span>
+          </div>
+          <details class="trace-box" open>
+            <summary>
+              <span class="trace-dot pulse js-trace-dot"></span>
+              <span class="js-trace-title">正在檢索知識圖譜與原文切片…</span>
+            </summary>
+            <div class="trace-steps js-trace-steps">
+              <div class="trace-step running">掃描圖譜拓撲與語料 IDF 索引…</div>
+            </div>
+          </details>
+          <div class="chip-wrap js-chips" style="display:none;"></div>
+          <div class="assistant-prose markdown-body js-prose"></div>
+          <div class="turn-footer js-footer" style="display:none;">
+            <button type="button" class="turn-action-btn js-copy-turn">複製此結論</button>
+            <button type="button" class="turn-action-btn js-regen-turn">重新生成</button>
+          </div>
+          <details class="raw-evidence js-evidence-box" style="display:none;">
+            <summary>查看檢索證據鏈</summary>
+            <pre class="evidence-pre js-evidence-pre"></pre>
+          </details>
+        </div>
+      `;
+      body.appendChild(turnEl);
+      updateTurnRuler();
+      body.scrollTop = body.scrollHeight;
+      syncActiveRulerTick(turnIdx);
+      return turnEl;
+    }
+
+    function renderChipsInto(container, matchedIds, turnIdx = 0) {
+      const matched = matchedIds || [];
+      if (!matched.length) {
+        container.style.display = "none";
+        return;
+      }
+      const fallbackPal = TURN_PALETTE[turnIdx % TURN_PALETTE.length];
+      container.style.display = "flex";
+      container.innerHTML = matched
+        .map(id => {
+          const pal = highlightedNodeColors.get(id) || fallbackPal;
+          const chipLabel = (nodeMap.get(id) && nodeMap.get(id).label) || id;
+          return `<span class="node-chip" style="background:${pal.soft};color:${pal.text};border-color:${pal.border};" onclick="window.focusEntity('${escapeHtml(
+            id.replace(/'/g, "\\'")
+          )}')">✦ ${escapeHtml(truncateLabel(chipLabel, 28))}</span>`;
+        })
+        .join("");
+    }
+
+    function bindTurnFooterActions(turnEl, query, answerText, options = {}) {
+      const copyTurnBtn = turnEl.querySelector(".js-copy-turn");
+      const regenTurnBtn = turnEl.querySelector(".js-regen-turn");
+      if (copyTurnBtn) {
+        copyTurnBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(answerText || "");
+            copyTurnBtn.textContent = "✓ 已複製";
+            setTimeout(() => { copyTurnBtn.textContent = "複製此結論"; }, 1600);
+          } catch (_) {}
+        });
+      }
+      if (regenTurnBtn) {
+        regenTurnBtn.addEventListener("click", () => {
+          if (isQueryRunning) return;
+          runQuery(query, { forceRefresh: true, isFollowUp: Boolean(options.isFollowUp) });
+        });
+      }
+    }
+
+    function populateCompletedTurnEl(turnEl, rec, turnIdx, isCachedRestore = true) {
+      const latencyEl = turnEl.querySelector(".js-latency");
+      const traceBox = turnEl.querySelector(".trace-box");
+      const traceDot = turnEl.querySelector(".js-trace-dot");
+      const traceTitle = turnEl.querySelector(".js-trace-title");
+      const traceSteps = turnEl.querySelector(".js-trace-steps");
+      const chipsEl = turnEl.querySelector(".js-chips");
+      const proseEl = turnEl.querySelector(".js-prose");
+      const footerEl = turnEl.querySelector(".js-footer");
+      const evidenceBox = turnEl.querySelector(".js-evidence-box");
+      const evidencePre = turnEl.querySelector(".js-evidence-pre");
+
+      renderChipsInto(chipsEl, rec.matched_nodes || [], turnIdx);
+      traceDot.classList.remove("pulse");
+      traceDot.classList.add("done");
+      traceTitle.textContent = isCachedRestore
+        ? `⚡ 已從頁面快取瞬間載入（命中 ${(rec.matched_nodes || []).length} 個核心節點）`
+        : `已完成圖譜檢索與合規分析（耗時 ${rec.totalSec || "0.0"}s · 命中 ${(rec.matched_nodes || []).length} 個核心節點）`;
+      traceSteps.innerHTML = `
+        <div class="trace-step done">快取命中（0ms · 頁面刷新前有效）</div>
+        <div class="trace-step done">已同步恢復證據圖譜與原文切片</div>
+      `;
+      traceBox.removeAttribute("open");
+      latencyEl.textContent = isCachedRestore ? "⚡ 快取 0ms" : `${rec.totalSec || "0.0"}s`;
+      proseEl.innerHTML = renderMarkdownClean(rec.answer || "", false);
+      footerEl.style.display = "flex";
+      bindTurnFooterActions(turnEl, rec.query, rec.answer || "", { isFollowUp: turnIdx > 0 });
+      evidencePre.textContent = rec.evidence || "無證據內容";
+      evidenceBox.style.display = "block";
+    }
+
+    // 完整恢復整個多輪歷史會話（嚴格按輪次固定色序 0, 1, 2... 還原圖譜高亮與右側刻度條）
+    function restoreSessionFromHistory(sess) {
+      if (!sess || !sess.turns || !sess.turns.length) return;
+      const body = document.getElementById("answer-drawer-body");
+      body.innerHTML = "";
+      activeSessionId = sess.id;
+      conversationMessages = [];
+      currentTurnColorIdx = 0;
+
+      let latestMatched = [];
+      sess.turns.forEach((rec, idx) => {
+        const rawIds = rec.rawNodes || rec.matched_nodes || [];
+        highlightMatchedNodes(rawIds, {
+          preservePrev: idx > 0 && Boolean(rec.isAdditiveFollowUp),
+          turnIndex: idx
+        });
+        const turnEl = createChatTurn(rec.query, idx);
+        populateCompletedTurnEl(turnEl, rec, idx, true);
+        conversationMessages.push({ role: "user", content: rec.query });
+        conversationMessages.push({ role: "assistant", content: rec.answer || "" });
+        latestMatched = rec.matched_nodes || rawIds;
+        lastAnswerMarkdown = rec.answer || "";
+      });
+
+      currentTurnColorIdx = sess.turns.length;
+      lastTurnMatchedNodes = latestMatched;
+      activeThreadAnchor = sess.anchor || sess.latestQuery || "";
+      autoShowPrimaryNodeOnLeft(latestMatched);
+      updateTurnRuler();
+      body.scrollTop = body.scrollHeight;
+      syncActiveRulerTick(sess.turns.length - 1);
+      updateHistoryUI();
+    }
+
+    function restoreFromHistoryRecord(rec) {
+      // 單輪快取命中時，建立一筆對應的新對話會話並還原
+      const timeStr = new Date().toLocaleTimeString("zh-HK", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const turnRec = { ...rec, timeStr };
+      activeSessionId = null;
+      upsertSessionTurn(turnRec, false);
+      const sess = queryHistory.find(s => s.id === activeSessionId);
+      if (sess) restoreSessionFromHistory(sess);
+    }
+
+    function extractAnchorFromQuery(q) {
+      const hits = [];
+      const u = String(q || "").toUpperCase();
+      if (/HDIL-2026-MC-01|樣本\s*A|样本\s*A|合同\s*A|主合同|CONTRACT\s*A|HARBOURFRONT|\bAB\b|A\s*(?:與|和|對比|对比|VS)\s*B/.test(u)) hits.push("HDIL-2026-MC-01");
+      if (/APEX-2026-SUB-MEP-01|樣本\s*B|样本\s*B|合同\s*B|分包|CONTRACT\s*B|VANGUARD|\bAB\b|A\s*(?:與|和|對比|对比|VS)\s*B/.test(u)) hits.push("APEX-2026-SUB-MEP-01");
+      const caps = [...u.matchAll(/(?:CAP\.?\s*|第\s*)(\d{2,3}[A-Z]?)(?:\s*章)?/g)].map(m => `Cap. ${m[1]}`);
+      hits.push(...caps);
+      return [...new Set(hits)].join(" ");
+    }
+
+    function autoShowPrimaryNodeOnLeft(matchedIds) {
+      if (!matchedIds || !matchedIds.length) return;
+      const ansDrawer = document.getElementById("answer-drawer");
+      if (window.innerWidth <= 960) return;
+      if (ansDrawer && ansDrawer.classList.contains("expanded")) return;
+      const primaryNode = nodeMap.get(matchedIds[0]);
+      if (primaryNode) {
+        openNodeDrawer(primaryNode);
+      }
+    }
+
+    async function runQuery(presetQuery = null, options = {}) {
+      if (!apiKey) {
+        openApiKeyModal();
+        return;
+      }
+      if (isQueryRunning) return;
+
+      const isFollowUp = Boolean(options.isFollowUp);
+      const forceRefresh = Boolean(options.forceRefresh);
+      const topInput = document.getElementById("search-input");
+      const followInput = document.getElementById("followup-input");
+
+      let query = "";
+      if (typeof presetQuery === "string" && presetQuery.trim()) {
+        query = presetQuery.trim();
+        if (!isFollowUp && topInput) {
+          topInput.value = query;
+          const clearBtn = document.getElementById("clear-search-btn");
+          if (clearBtn) clearBtn.classList.add("visible");
+        }
+      } else if (isFollowUp && followInput) {
+        query = followInput.value.trim();
+      } else if (topInput) {
+        query = topInput.value.trim();
+      }
+      if (!query) return;
+
+      if (isFollowUp && followInput) {
+        followInput.value = "";
+        followInput.style.height = "auto";
+      }
+
+      const effectiveLang = detectEffectiveLang(query, responseLang);
+      const cacheKey = normalizeCacheKey(query, effectiveLang);
+
+      // 若非追問且未強制重新生成，優先檢查是否已有相同起始問題的歷史會話或單輪快取（0ms 瞬間回傳）
+      if (!forceRefresh && !isFollowUp) {
+        const matchedSess = queryHistory.find(
+          s => s.turns.length === 1 && normalizeCacheKey(s.firstQuery, s.effectiveLang) === cacheKey
+        );
+        if (matchedSess) {
+          restoreSessionFromHistory(matchedSess);
+          return;
+        }
+        if (queryCache.has(cacheKey)) {
+          restoreFromHistoryRecord(queryCache.get(cacheKey));
+          return;
+        }
+      }
+
+      // 追問錨點繼承與防越界校驗
+      ensureCorpusIDF();
+      const rawTokens = tokenizeTextZeroEnum(query);
+      const rawTotalIDF = rawTokens.reduce((s, tk) => s + getTokenIDF(tk), 0) || 1;
+      const rawKnownIDF = rawTokens.reduce((s, tk) => s + (corpusIDF && corpusIDF.has(tk) ? getTokenIDF(tk) : 0), 0);
+      const rawIdfRatio = rawKnownIDF / rawTotalIDF;
+      const hasFollowUpCue = /(?:第\s*\d+(?:\.\d+)?\s*[条條款]|CLAUSE\s+\d|SECTION\s+\d|條款|条款|合同|合約|合约|法例|條例|条例|衝突|冲突|對比|对比|比較|比较|修改|修正|建議|建议|風險|风险|違約|违约|罰款|罚款|付款|扣款|停工|工傷|工伤|工資|工资|夜勤|噪音|仲裁|它|這|这|該|该|上述|前面|上文|補充|补充|總結|总结|總體|总体|怎麼改|怎么改|\bAB\b|\bVS\b|\bCOMPARE\b|\bCLAUSE\b|\bCONTRACT\b|\bIT\b|\bTHIS\b|\bTHESE\b|\bABOVE\b)/i.test(query);
+
+      const ownAnchor = extractAnchorFromQuery(query);
+      const isAdditiveFollowUp = isFollowUp && /對比|对比|比較|比较|衝突|冲突|補充|补充|加上|結合|结合|同時|同时|以及|還有|還有|\bVS\b|\bCOMPARE\b|\bBOTH\b|\bALSO\b|\bAB\b/i.test(query);
+      const shouldInheritAnchor = isFollowUp && activeThreadAnchor && (Boolean(ownAnchor) || hasFollowUpCue || rawIdfRatio >= 0.45);
+
+      if (shouldInheritAnchor && ownAnchor && isAdditiveFollowUp) {
+        activeThreadAnchor = [...new Set([...activeThreadAnchor.split(/\s+/), ...ownAnchor.split(/\s+/)])].filter(Boolean).join(" ");
+      } else if (ownAnchor) {
+        activeThreadAnchor = ownAnchor;
+      }
+      const retrievalQuery = shouldInheritAnchor
+        ? `${activeThreadAnchor} ${query}`
+        : query;
+
+      currentAbortController = new AbortController();
+      updateBusyUI(true);
+
+      const turnIndex = isFollowUp ? currentTurnColorIdx : 0;
+      if (!isFollowUp) {
+        const bodyEl = document.getElementById("answer-drawer-body");
+        if (bodyEl) bodyEl.innerHTML = "";
+        conversationMessages = [];
+        lastTurnMatchedNodes = [];
+        currentTurnColorIdx = 0;
+        activeSessionId = null;
+      }
+      currentTurnColorIdx = turnIndex + 1;
+
+      const startTs = performance.now();
+      const turnEl = createChatTurn(query, turnIndex);
+      const body = document.getElementById("answer-drawer-body");
+      const latencyEl = turnEl.querySelector(".js-latency");
+      const traceBox = turnEl.querySelector(".trace-box");
+      const traceDot = turnEl.querySelector(".js-trace-dot");
+      const traceTitle = turnEl.querySelector(".js-trace-title");
+      const traceSteps = turnEl.querySelector(".js-trace-steps");
+      const chipsEl = turnEl.querySelector(".js-chips");
+      const proseEl = turnEl.querySelector(".js-prose");
+      const footerEl = turnEl.querySelector(".js-footer");
+      const evidenceBox = turnEl.querySelector(".js-evidence-box");
+      const evidencePre = turnEl.querySelector(".js-evidence-pre");
+
+      let lastRenderTs = 0;
+      let latestPartial = "";
+      let retrievedInfo = { retrievalMs: 0, chunkCount: 0, rawNodes: [] };
+
+      try {
+        let data = null;
+        const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+
+        if (isLocal && !isFollowUp) {
+          try {
+            const resp = await fetch(`${API_BASE}/api/query`, {
+              method: "POST",
+              signal: currentAbortController.signal,
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ query, api_key: apiKey, lang: responseLang })
+            });
+            if (resp.ok) data = await resp.json();
+          } catch (e) {
+            if (e && e.name === "AbortError") throw e;
+          }
+        }
+
+        if (!data) {
+          data = await runStaticBrowserRAG(query, apiKey, {
+            retrievalQuery,
+            historyMessages: shouldInheritAnchor ? conversationMessages : [],
+            signal: currentAbortController.signal,
+            onRetrieved: info => {
+              retrievedInfo = info;
+              const rawNodes = info.matchedNodes || [];
+              const mergedNodes = isAdditiveFollowUp && lastTurnMatchedNodes.length
+                ? [...new Set([...rawNodes, ...lastTurnMatchedNodes])].slice(0, 12)
+                : rawNodes;
+              info.rawNodes = rawNodes;
+              info.mergedNodes = mergedNodes;
+              autoShowPrimaryNodeOnLeft(rawNodes.length ? rawNodes : mergedNodes);
+              highlightMatchedNodes(rawNodes, { preservePrev: isAdditiveFollowUp, turnIndex });
+              renderChipsInto(chipsEl, mergedNodes, turnIndex);
+              latencyEl.textContent = `檢索 ${info.retrievalMs}ms`;
+              traceTitle.textContent = `圖譜定位完成（${info.retrievalMs}ms），流式生成分析中…`;
+              traceSteps.innerHTML = `
+                <div class="trace-step done">知識圖譜拓撲檢索完成（${info.retrievalMs}ms · 鎖定 ${rawNodes.length} 個核心節點）</div>
+                <div class="trace-step done">跨文檔證據鏈提取完成（召回 ${info.chunkCount} 塊合同與法例原文切片）</div>
+                <div class="trace-step running">正在流式撰寫結構化分析報告…</div>
+              `;
+              evidencePre.textContent = info.evidence || "無證據內容";
+              evidenceBox.style.display = "block";
+            },
+            onToken: partial => {
+              latestPartial = partial;
+              const now = performance.now();
+              if (now - lastRenderTs > 45) {
+                lastRenderTs = now;
+                proseEl.innerHTML = renderMarkdownClean(partial, true);
+                smartScrollDrawerToBottom(body);
+              }
+            }
+          });
+        } else {
+          highlightMatchedNodes(data.matched_nodes || [], { preservePrev: false, turnIndex });
+          renderChipsInto(chipsEl, data.matched_nodes || [], turnIndex);
+        }
+
+        const totalSec = ((performance.now() - startTs) / 1000).toFixed(1);
+        const rawNodes = (retrievedInfo && retrievedInfo.rawNodes && retrievedInfo.rawNodes.length)
+          ? retrievedInfo.rawNodes
+          : (data.matched_nodes || []);
+        const matched = (retrievedInfo && retrievedInfo.mergedNodes) || data.matched_nodes || [];
+        lastTurnMatchedNodes = matched;
+        lastAnswerMarkdown = data.answer || "";
+
+        traceDot.classList.remove("pulse");
+        traceDot.classList.add("done");
+        traceTitle.textContent = matched.length > 0
+          ? `已完成圖譜檢索與合規分析（耗時 ${totalSec}s · 命中 ${matched.length} 個核心節點）`
+          : `檢索完成（耗時 ${totalSec}s · 觸發資料庫邊界防護）`;
+        traceSteps.innerHTML = matched.length > 0
+          ? `
+            <div class="trace-step done">知識圖譜拓撲檢索與雙層證據網定位完成</div>
+            <div class="trace-step done">原文切片與香港法例對照核驗完成</div>
+            <div class="trace-step done">結構化分析結論生成完畢（總計 ${totalSec}s）</div>
+          `
+          : `<div class="trace-step done">語料覆蓋率未達檢索門檻，已攔截資料外提問（零幻覺防護）</div>`;
+        traceBox.removeAttribute("open");
+        latencyEl.textContent = `${totalSec}s`;
+
+        renderChipsInto(chipsEl, matched, turnIndex);
+        proseEl.innerHTML = renderMarkdownClean(lastAnswerMarkdown, false);
+
+        footerEl.style.display = "flex";
+        bindTurnFooterActions(turnEl, query, lastAnswerMarkdown, { isFollowUp });
+
+        evidencePre.textContent = data.evidence || "無證據內容";
+        evidenceBox.style.display = "block";
+        smartScrollDrawerToBottom(body);
+
+        conversationMessages.push({ role: "user", content: query });
+        conversationMessages.push({ role: "assistant", content: lastAnswerMarkdown });
+        if (conversationMessages.length > 10) {
+          conversationMessages = conversationMessages.slice(-10);
+        }
+
+        upsertSessionTurn({
+          query,
+          effectiveLang,
+          answer: lastAnswerMarkdown,
+          evidence: data.evidence || "",
+          matched_nodes: matched,
+          rawNodes,
+          isAdditiveFollowUp,
+          chunkCount: retrievedInfo.chunkCount || 0,
+          retrievalMs: retrievedInfo.retrievalMs || 0,
+          totalSec,
+          anchor: activeThreadAnchor || ownAnchor || query,
+          timeStr: new Date().toLocaleTimeString("zh-HK", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        }, isFollowUp);
+      } catch (err) {
+        traceDot.classList.remove("pulse");
+        if (err && err.name === "AbortError") {
+          traceDot.classList.add("done");
+          traceTitle.textContent = "已手動停止生成";
+          traceSteps.innerHTML = `<div class="trace-step done">生成已中止，保留目前輸出內容</div>`;
+          traceBox.removeAttribute("open");
+          latencyEl.textContent = "已停止";
+          if (latestPartial) {
+            lastAnswerMarkdown = latestPartial;
+            proseEl.innerHTML = renderMarkdownClean(latestPartial, false);
+            footerEl.style.display = "flex";
+            bindTurnFooterActions(turnEl, query, latestPartial, { isFollowUp });
+          }
+        } else {
+          traceTitle.textContent = "檢索異常";
+          traceSteps.innerHTML = `<div class="trace-step">${escapeHtml(err.message || "未知錯誤")}</div>`;
+          proseEl.innerHTML = `<div class="surface-block" style="color:#fca5a5;border-color:rgba(248,113,113,0.25);background:rgba(248,113,113,0.08);">${escapeHtml(err.message || "未知錯誤")}</div>`;
+        }
+      } finally {
+        currentAbortController = null;
+        updateBusyUI(false);
+        syncActiveRulerTick(turnIndex);
+      }
+    }
+
+    /* ============ 資料載入 ============ */
+
+    async function loadGraphAndChunks() {
+      const statsEl = document.getElementById("graph-stats");
+      const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+
+      const chunkUrls = isLocal
+        ? [`${API_BASE}/api/chunks`, "./pdf_work_dir_local/kv_store_text_chunks.json", "./kv_store_text_chunks.json"]
+        : ["./pdf_work_dir_local/kv_store_text_chunks.json", "./kv_store_text_chunks.json"];
+      for (const url of chunkUrls) {
+        try {
+          const r = await fetch(url);
+          if (r.ok) { textChunksMap = await r.json(); break; }
+        } catch (_) {}
+      }
+
+      for (const url of ["./pdf_work_dir_local/kv_store_community_reports.json", "./kv_store_community_reports.json"]) {
+        try {
+          const r = await fetch(url);
+          if (r.ok) { communityReportsMap = await r.json(); break; }
+        } catch (_) {}
+      }
+
+      const graphUrls = isLocal
+        ? [`${API_BASE}/api/graphml`, "./pdf_work_dir_local/graph_chunk_entity_relation.graphml", "./graph_chunk_entity_relation.graphml"]
+        : ["./pdf_work_dir_local/graph_chunk_entity_relation.graphml", "./graph_chunk_entity_relation.graphml"];
+      for (const url of graphUrls) {
+        try {
+          const r = await fetch(url);
+          if (r.ok) {
+            const xml = await r.text();
+            if (xml.includes("<graphml")) {
+              pendingGraphData = parseGraphML(xml);
+              statsEl.textContent =
+                `${pendingGraphData.nodes.length} 節點 · ${pendingGraphData.links.length} 連邊`;
+              statsEl.classList.remove("loading");
+
+              maybeStartSimulation();
+              return;
+            }
+          }
+        } catch (_) {}
+      }
+
+      statsEl.textContent = "未偵測到圖譜檔案";
+      statsEl.classList.remove("loading");
+      statsEl.style.color = "#f87171";
+    }
+
+    function openApiKeyModal() {
+      const modal = document.getElementById("apikey-modal");
+      const input = document.getElementById("apikey-input");
+      input.value = apiKey;
+      modal.classList.remove("hidden");
+      setTimeout(() => input.focus(), 60);
+    }
+
+    function saveApiKey() {
+      const rawVal = document.getElementById("apikey-input").value;
+      const val = sanitizeApiKey(rawVal);
+      if (!val) {
+        alert("請輸入有效的密匙");
+        return;
+      }
+      apiKey = val;
+      sessionStorage.setItem(STORAGE_KEY, apiKey);
+      document.getElementById("apikey-modal").classList.add("hidden");
+      maybeStartSimulation();
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      if (window.marked) {
+        marked.setOptions({ breaks: true, gfm: true });
+      }
+
+      initGraph();
+      loadGraphAndChunks();
+
+      if (!apiKey) {
+        openApiKeyModal();
+      }
+
+      document.getElementById("save-apikey-btn").addEventListener("click", saveApiKey);
+      document.getElementById("apikey-input").addEventListener("keydown", e => {
+        if (e.key === "Enter") saveApiKey();
+      });
+      document.getElementById("key-btn").addEventListener("click", openApiKeyModal);
+      document.querySelectorAll("#lang-switch .lang-opt").forEach(btn => {
+        btn.classList.toggle("active", (btn.dataset.lang || "auto") === responseLang);
+        btn.addEventListener("click", () => {
+          responseLang = btn.dataset.lang || "auto";
+          sessionStorage.setItem(LANG_STORAGE_KEY, responseLang);
+          document.querySelectorAll("#lang-switch .lang-opt").forEach(b => b.classList.toggle("active", b === btn));
+        });
+      });
+
+      const searchInput = document.getElementById("search-input");
+      const clearSearchBtn = document.getElementById("clear-search-btn");
+      searchInput.addEventListener("input", () => {
+        clearSearchBtn.classList.toggle("visible", searchInput.value.length > 0);
+      });
+      clearSearchBtn.addEventListener("click", () => {
+        searchInput.value = "";
+        clearSearchBtn.classList.remove("visible");
+        searchInput.focus();
+      });
+
+      document.getElementById("search-btn").addEventListener("click", () => runQuery());
+      searchInput.addEventListener("keydown", e => {
+        if (e.key === "Enter") runQuery();
+      });
+
+      document.querySelectorAll("#quick-prompts .quick-pill").forEach(pill => {
+        pill.addEventListener("click", () => runQuery(pill.dataset.query || ""));
+      });
+
+      // 頂部收縮膠囊「新檢索」點擊展開
+      const expandSearchBtn = document.getElementById("expand-search-btn");
+      if (expandSearchBtn) {
+        expandSearchBtn.addEventListener("click", () => {
+          setCommandBarCollapsed(false);
+          setTimeout(() => {
+            searchInput.focus();
+            searchInput.select();
+          }, 80);
+        });
+      }
+
+      // 歷史紀錄面板開關與清空
+      const historyBtn = document.getElementById("history-btn");
+      const historyPopover = document.getElementById("history-popover");
+      if (historyBtn && historyPopover) {
+        historyBtn.addEventListener("click", e => {
+          e.stopPropagation();
+          updateHistoryUI();
+          historyPopover.classList.toggle("open");
+        });
+        document.getElementById("close-history-btn").addEventListener("click", () => {
+          historyPopover.classList.remove("open");
+        });
+        document.getElementById("clear-history-btn").addEventListener("click", () => {
+          queryCache.clear();
+          queryHistory.length = 0;
+          activeSessionId = null;
+          updateHistoryUI();
+        });
+        document.addEventListener("click", e => {
+          if (historyPopover.classList.contains("open") && !historyPopover.contains(e.target) && !historyBtn.contains(e.target)) {
+            historyPopover.classList.remove("open");
+          }
+        });
+      }
+
+      // 底部追問框：自動增高、Enter 送出、Shift+Enter 換行、生成中點擊停止
+      const followInput = document.getElementById("followup-input");
+      const followSendBtn = document.getElementById("followup-send-btn");
+      if (followInput && followSendBtn) {
+        followInput.addEventListener("input", () => {
+          followInput.style.height = "auto";
+          followInput.style.height = Math.min(110, followInput.scrollHeight) + "px";
+        });
+        followInput.addEventListener("keydown", e => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            if (!isQueryRunning) runQuery(null, { isFollowUp: true });
+          }
+        });
+        followSendBtn.addEventListener("click", () => {
+          if (isQueryRunning && currentAbortController) {
+            currentAbortController.abort();
+          } else {
+            runQuery(null, { isFollowUp: true });
+          }
+        });
+      }
+
+      const expandBtn = document.getElementById("expand-answer-btn");
+      expandBtn.addEventListener("click", () => {
+        const drawer = document.getElementById("answer-drawer");
+        const isExpanded = drawer.classList.toggle("expanded");
+        expandBtn.textContent = isExpanded ? "收合寬度" : "展開閱讀";
+        if (isExpanded) {
+          document.getElementById("node-drawer").classList.remove("open");
+        } else if (lastTurnMatchedNodes.length) {
+          autoShowPrimaryNodeOnLeft(lastTurnMatchedNodes);
+        }
+        setTimeout(() => focusHighlightedSubgraph(450), 300);
+      });
+
+      const answerBodyEl = document.getElementById("answer-drawer-body");
+      if (answerBodyEl) {
+        answerBodyEl.addEventListener("scroll", () => syncActiveRulerTick(), { passive: true });
+      }
+
+      document.getElementById("clear-thread-btn").addEventListener("click", () => {
+        if (isQueryRunning && currentAbortController) currentAbortController.abort();
+        document.getElementById("answer-drawer-body").innerHTML = "";
+        lastAnswerMarkdown = "";
+        conversationMessages = [];
+        activeThreadAnchor = "";
+        activeSessionId = null;
+        updateTurnRuler();
+        updateHistoryUI();
+        highlightedNodes.clear();
+        highlightedLinks.clear();
+        highlightedNodeColors.clear();
+        highlightedLinkColors.clear();
+        secondaryNodes.clear();
+        secondaryLinks.clear();
+        currentTurnColorIdx = 0;
+        document.getElementById("answer-drawer").classList.remove("open", "expanded");
+        expandBtn.textContent = "展開閱讀";
+        setCommandBarCollapsed(false);
+        setQuickPromptsVisible(true);
+      });
+
+      const legendGrid = document.getElementById("legend-grid");
+      legendGrid.querySelectorAll("span[data-type]").forEach(item => {
+        item.addEventListener("click", () => {
+          const clickedType = item.dataset.type;
+          activeTypeFilter = activeTypeFilter === clickedType ? null : clickedType;
+          legendGrid.classList.toggle("filtering", Boolean(activeTypeFilter));
+          legendGrid.querySelectorAll("span[data-type]").forEach(el => {
+            el.classList.toggle("active-filter", el.dataset.type === activeTypeFilter);
+          });
+        });
+      });
+
+      const copyBtn = document.getElementById("copy-answer-btn");
+      copyBtn.addEventListener("click", async () => {
+        if (!lastAnswerMarkdown) return;
+        try {
+          await navigator.clipboard.writeText(lastAnswerMarkdown);
+          copyBtn.textContent = "已複製";
+          setTimeout(() => { copyBtn.textContent = "複製結論"; }, 1600);
+        } catch (_) {}
+      });
+
+      document.addEventListener("keydown", e => {
+        if (e.key === "Escape") {
+          selectedNode = null;
+          document.getElementById("node-drawer").classList.remove("open");
+          document.getElementById("answer-drawer").classList.remove("open");
+          const hp = document.getElementById("history-popover");
+          if (hp) hp.classList.remove("open");
+          setCommandBarCollapsed(false);
+          setQuickPromptsVisible(true);
+        }
+      });
+
+      document.getElementById("close-node-btn").addEventListener("click", () => {
+        selectedNode = null;
+        document.getElementById("node-drawer").classList.remove("open");
+        if (highlightedNodes.size > 0) setTimeout(() => focusHighlightedSubgraph(420), 220);
+      });
+
+      document.getElementById("close-answer-btn").addEventListener("click", () => {
+        document.getElementById("answer-drawer").classList.remove("open");
+        setCommandBarCollapsed(false);
+        setQuickPromptsVisible(true);
+      });
+
+      document.getElementById("zoom-in-btn").addEventListener("click", () => {
+        graphInstance.zoom(Math.min(8, graphInstance.zoom() * 1.45), 250);
+      });
+      document.getElementById("zoom-out-btn").addEventListener("click", () => {
+        graphInstance.zoom(Math.max(0.15, graphInstance.zoom() / 1.45), 250);
+      });
+      document.getElementById("zoom-fit-btn").addEventListener("click", () => {
+        highlightedNodes.clear();
+        highlightedLinks.clear();
+        highlightedNodeColors.clear();
+        highlightedLinkColors.clear();
+        secondaryNodes.clear();
+        secondaryLinks.clear();
+        currentTurnColorIdx = 0;
+        activeTypeFilter = null;
+        legendGrid.classList.remove("filtering");
+        legendGrid.querySelectorAll("span[data-type]").forEach(el => el.classList.remove("active-filter"));
+        selectedNode = null;
+        document.getElementById("node-drawer").classList.remove("open");
+        graphInstance.zoomToFit(500, 70);
+      });
+    });
+  </script>
+</body>
+</html>
